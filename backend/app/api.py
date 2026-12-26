@@ -67,9 +67,16 @@ DB = Annotated[Session, Depends(db, scope="function")]
 
 @app.get("/api/health", include_in_schema=False)
 def health(s: DB) -> dict:
-    """Render/platform health probe. Confirms the API can reach its configured database."""
+    """Platform probe: verify PostgreSQL and required Neon Object Storage."""
     s.execute(text("SELECT 1"))
-    return {"status": "ok", "database": "ok"}
+    from .storage import check_storage, configured as storage_configured
+    if not storage_configured():
+        raise HTTPException(503, "Neon Object Storage is not configured")
+    try:
+        check_storage()
+    except Exception as exc:
+        raise HTTPException(503, "Neon Object Storage is unavailable or the bucket is missing") from exc
+    return {"status": "ok", "database": "ok", "object_storage": "ok"}
 
 
 def signed_in(request: Request, s: DB) -> User:
@@ -248,11 +255,23 @@ def recording(token: str, me: Me, s: DB) -> Response:
     if not data or data["user"] != me.id:
         raise HTTPException(403, "This link has expired. Open the call again.")
     c = visible_call(s, me, data["call"])
-    path = config().recordings_dir / (c.recording or "-")
-    if not path.is_file():
+    if not c.recording:
         raise HTTPException(404, "The recording file is missing")
+    try:
+        from .storage import configured as storage_configured, get_recording
+        if storage_configured():
+            encrypted = get_recording(c.recording)
+        else:
+            path = config().recordings_dir / c.recording
+            if not path.is_file():
+                raise HTTPException(404, "The recording file is missing")
+            encrypted = path.read_bytes()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Recording storage is temporarily unavailable") from exc
     audit(s, me.username, "recording_played", f"call:{c.id}")
-    return Response(decrypt_bytes(path.read_bytes()), media_type="audio/ogg", headers={"Content-Disposition": 'inline; filename="call.ogg"'})
+    return Response(decrypt_bytes(encrypted), media_type="audio/ogg", headers={"Content-Disposition": 'inline; filename="call.ogg"'})
 
 
 # --- worklist -------------------------------------------------------------------------

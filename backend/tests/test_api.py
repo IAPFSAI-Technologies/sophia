@@ -42,10 +42,22 @@ def saved_call(ward="Rajajinagar", **kw) -> str:
         return c.id
 
 
-def test_health_is_public_and_checks_database(clean):
+def test_health_is_public_and_checks_database_and_storage(clean, monkeypatch):
+    from app import storage
+
+    monkeypatch.setattr(storage, "configured", lambda: True)
+    monkeypatch.setattr(storage, "check_storage", lambda: None)
     response = TestClient(app).get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.json() == {"status": "ok", "database": "ok", "object_storage": "ok"}
+
+
+def test_health_fails_when_neon_storage_is_not_configured(clean, monkeypatch):
+    from app import storage
+
+    monkeypatch.setattr(storage, "configured", lambda: False)
+    response = TestClient(app).get("/api/health")
+    assert response.status_code == 503
 
 
 def test_everything_needs_sign_in(clean):

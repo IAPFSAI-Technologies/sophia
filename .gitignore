@@ -1,2 +1,6 @@
 .env
 .DS_Store
+
+# Neon CLI and local environment secrets
+.env.local
+.neon
