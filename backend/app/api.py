@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import reports, service
@@ -53,6 +53,13 @@ def db() -> Iterator[Session]:
 
 # scope="function" commits before the response is sent, so the next request always sees the change.
 DB = Annotated[Session, Depends(db, scope="function")]
+
+
+@app.get("/api/health", include_in_schema=False)
+def health(s: DB) -> dict:
+    """Render/platform health probe. Confirms the API can reach its configured database."""
+    s.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "ok"}
 
 
 def signed_in(request: Request, s: DB) -> User:

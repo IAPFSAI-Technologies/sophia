@@ -1,0 +1,40 @@
+# Render Blueprint: one lightweight web service. Stateful calling workers and SIP media
+# are deliberately external because Render Free has no worker, persistent disk, or UDP SIP support.
+services:
+  - type: web
+    name: sophia-property-tax-agent
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: DEMO_MODE
+        value: "true"
+      - key: DIALER
+        value: simulate
+      - key: SECURE_COOKIES
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATA_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_PUBLIC_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: SIP_TRUNK_ID
+        sync: false
+      - key: SIP_CALLER_ID
+        sync: false
+      - key: LLM_PROVIDER
+        value: none
