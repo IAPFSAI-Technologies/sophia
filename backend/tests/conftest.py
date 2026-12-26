@@ -21,5 +21,5 @@ def clean():
     db.Base.metadata.drop_all(db.engine())
     db.engine.cache_clear()
     api._failures.clear()
-    api._live.clear()
+    api._active_simulations.clear()
     yield
