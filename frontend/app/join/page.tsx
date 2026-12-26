@@ -33,7 +33,7 @@ export default function JoinCall() {
       next.on(RoomEvent.ParticipantConnected, (participant) => {
         if (participant.identity !== "owner") setStatus("Sophia agent joined. Waiting for its first response…");
       });
-      next.on(RoomEvent.TrackSubscribed, (track, publication) => {
+      next.on(RoomEvent.TrackSubscribed, (track) => {
         if (track.kind === Track.Kind.Audio) {
           heardAgentAudio.current = true;
           if (audioTimer.current) clearTimeout(audioTimer.current);
