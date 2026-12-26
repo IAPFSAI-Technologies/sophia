@@ -56,11 +56,12 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function SignIn({ onDone }: { onDone: (me: Me) => void }) {
   const [setupRequired, setSetupRequired] = useState<boolean>();
+  const [setupAvailable, setSetupAvailable] = useState<boolean>();
   const [setupError, setSetupError] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<{ setup_required: boolean }>("/setup/status").then((v) => setSetupRequired(v.setup_required), (e: Error) => setSetupError(e.message));
+    api<{ setup_required: boolean; setup_available: boolean }>("/setup/status").then((v) => { setSetupRequired(v.setup_required); setSetupAvailable(v.setup_available); }, (e: Error) => setSetupError(e.message));
   }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -80,7 +81,7 @@ function SignIn({ onDone }: { onDone: (me: Me) => void }) {
     }
   }
 
-  if (setupRequired === undefined) return <main className="grid min-h-dvh place-items-center p-4"><div className="sheet w-full max-w-sm p-7"><p className="text-soft">{setupError ?? "Checking administrator setup…"}</p></div></main>;
+  if (setupRequired === undefined || setupAvailable === undefined) return <main className="grid min-h-dvh place-items-center p-4"><div className="sheet w-full max-w-sm p-7"><p className="text-soft">{setupError ?? "Checking administrator setup…"}</p></div></main>;
 
   return (
     <main className="grid min-h-dvh place-items-center p-4">
@@ -93,12 +94,12 @@ function SignIn({ onDone }: { onDone: (me: Me) => void }) {
           <label className="field mb-4"><span>Administrator name</span><input className="input" name="name" autoComplete="name" required minLength={2} maxLength={120} /></label>
           <label className="field mb-4"><span>Username</span><input className="input" name="username" autoComplete="username" autoCapitalize="none" required minLength={3} maxLength={60} pattern="[a-zA-Z0-9_.-]+" /></label>
           <label className="field mb-6"><span>Create password</span><input className="input" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={200} /></label>
-          <p className="mb-4 text-sm text-soft">Find the one-time setup token in your Render service logs. It is shown only while no administrator exists. Your password is stored as a secure Argon2 hash in the database.</p>
+          <p className="mb-4 text-sm text-soft">Enter the temporary setup authorization token supplied by the system operator. It is never written to application logs. Your password is stored as a secure Argon2 hash in the database.</p>
         </> : <>
           <label className="field mb-4"><span>Username</span><input className="input" name="username" autoComplete="username" autoCapitalize="none" required autoFocus /></label>
           <label className="field mb-6"><span>Password</span><input className="input" name="password" type="password" autoComplete="current-password" required /></label>
         </>}
-        <button className="btn btn-main w-full" disabled={busy}>{busy ? "Please wait…" : setupRequired ? "Create administrator" : "Sign in"}</button>
+        <button className="btn btn-main w-full" disabled={busy || (setupRequired && !setupAvailable)}>{busy ? "Please wait…" : setupRequired ? "Create administrator" : "Sign in"}</button>
       </form>
     </main>
   );
