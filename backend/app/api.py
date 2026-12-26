@@ -67,9 +67,16 @@ DB = Annotated[Session, Depends(db, scope="function")]
 
 @app.get("/api/health", include_in_schema=False)
 def health(s: DB) -> dict:
-    """Render/platform health probe. Confirms the API can reach its configured database."""
+    """Platform probe: verify PostgreSQL and required Neon Object Storage."""
     s.execute(text("SELECT 1"))
-    return {"status": "ok", "database": "ok"}
+    from .storage import check_storage, configured as storage_configured
+    if not storage_configured():
+        raise HTTPException(503, "Neon Object Storage is not configured")
+    try:
+        check_storage()
+    except Exception as exc:
+        raise HTTPException(503, "Neon Object Storage is unavailable or the bucket is missing") from exc
+    return {"status": "ok", "database": "ok", "object_storage": "ok"}
 
 
 def signed_in(request: Request, s: DB) -> User:
