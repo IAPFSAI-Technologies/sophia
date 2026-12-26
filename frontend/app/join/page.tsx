@@ -24,7 +24,7 @@ export default function JoinCall() {
     try {
       const permission = await navigator.mediaDevices.getUserMedia({ audio: true });
       permission.getTracks().forEach((track) => track.stop());
-      const response = await fetch(`/api/try/invite/${encodeURIComponent(invite)}`, { method: "POST" });
+      const response = await fetch(`/api/simulations/invitations/${encodeURIComponent(invite)}`, { method: "POST" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail ?? "Could not join this call.");
       const { Room, RoomEvent, Track } = await import("livekit-client");
