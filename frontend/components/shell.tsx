@@ -24,6 +24,7 @@ export function Shell({ children }: { children: ReactNode }) {
     window.addEventListener("signed-out", out);
     return () => window.removeEventListener("signed-out", out);
   }, []);
+  if (path === "/join") return <>{children}</>;
   if (me === undefined) return <p role="status" className="p-10 text-center text-soft">Opening…</p>;
   if (me === null) return <SignIn onDone={setMe} />;
   return (
