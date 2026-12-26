@@ -4,7 +4,7 @@ import type { Room } from "livekit-client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { canManage, useMe } from "@/components/shell";
 import { Act, Page, Problem } from "@/components/ui";
-import { api, label, rupees, useLoad, type DuesRow } from "@/lib/api";
+import { api, rupees, useLoad, type DuesRow } from "@/lib/api";
 
 type Turn = { who: "agent" | "owner"; text: string };
 type Live = { id: string; kind: "text" | "voice" | "phone"; status: string };
