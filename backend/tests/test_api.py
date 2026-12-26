@@ -295,7 +295,7 @@ def test_structured_logs_allowlist_fields_and_escape_control_characters():
 def test_validation_errors_never_echo_setup_token_or_password(clean):
     client = TestClient(app)
     token = "sensitive-setup-token-that-must-not-echo"
-    password = "short-secret-password"
+    password = "tiny"
     response = client.post("/api/setup/admin", json={
         "setup_token": token, "username": "root.admin",
         "name": "Administrator", "password": password,
