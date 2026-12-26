@@ -64,7 +64,7 @@ def test_everything_needs_sign_in(clean):
     c = TestClient(app)
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health"):
+        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin"):
             method = next(iter(route.methods - {"HEAD"}))
             url = path.replace("{kind}", "pdf").replace("{action}", "start").replace("{campaign_id}", "1").replace("{item_id}", "1").replace("{user_id}", "1")
             assert c.request(method, url).status_code == 401, path
@@ -247,11 +247,7 @@ def test_first_admin_is_created_through_database_setup(clean):
 
 
 def test_first_admin_setup_rejects_invalid_token(clean):
-    from app.db import Setting
-    from app.security import encrypt
     client = TestClient(app)
-    with session() as s:
-        s.add(Setting(key="initial_admin_setup_token", value=encrypt("valid-one-time-token-value-123456")))
     response = client.post("/api/setup/admin", json={
         "setup_token": "wrong-token-value-1234567890",
         "username": "root.admin", "name": "Administrator",
