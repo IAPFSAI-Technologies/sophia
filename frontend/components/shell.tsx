@@ -11,7 +11,7 @@ export const canEdit = (me: Me) => me.role !== "auditor";
 export const canManage = (me: Me) => me.role === "supervisor" || me.role === "administrator";
 
 const PAGES: [string, string, Me["role"][]?][] = [
-  ["/", "Worklist"], ["/calls", "Calls"], ["/dashboard", "Dashboard"], ["/campaigns", "Campaigns"], ["/reports", "Reports"], ["/try", "Calls", ["officer", "supervisor", "administrator"]],
+  ["/", "Worklist"], ["/calls", "Call history"], ["/dashboard", "Dashboard"], ["/campaigns", "Campaigns"], ["/reports", "Reports"], ["/try", "Calls", ["officer", "supervisor", "administrator"]],
   ["/settings", "Settings", ["administrator", "auditor"]], ["/audit", "Audit log", ["administrator", "auditor"]],
 ];
 
