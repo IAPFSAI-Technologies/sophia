@@ -180,7 +180,7 @@ def test_voice_and_phone_say_what_is_missing(people):
     load()
     sup = people("sup")
     for kind in ("voice", "phone"):
-        r = sup.post(f"/api/try/{kind}", json={"dues_id": 1})
+        r = sup.post(f"/api/simulations/{kind}", json={"dues_id": 1})
         assert r.status_code == 409 and "not set up" in r.json()["detail"]
 
 
