@@ -46,7 +46,6 @@ def put_recording(key: str, encrypted_bytes: bytes) -> None:
     client().put_object(
         Bucket=bucket(), Key=f"recordings/{key}", Body=encrypted_bytes,
         ContentType="application/octet-stream",
-        ServerSideEncryption="AES256",
     )
 
 
