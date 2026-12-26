@@ -23,14 +23,35 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Explain one-time agent registration
-        if: ${{ hashFiles('backend/livekit.toml') == '' }}
+      - name: Check deployment prerequisites
+        id: readiness
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          SECRET_LIST: ${{ secrets.LIVEKIT_AGENT_SECRET_LIST }}
         run: |
-          echo "::notice::LiveKit deployment skipped: backend/livekit.toml is not present yet."
-          echo "Register the existing Sophia agent once with 'lk agent create' from backend/, then commit backend/livekit.toml."
+          missing=()
+          if ! grep -Eq '^[[:space:]]*id[[:space:]]*=' backend/livekit.toml; then
+            missing+=("backend/livekit.toml agent ID (one-time lk agent create)")
+          fi
+          [[ -n "$LIVEKIT_URL" ]] || missing+=("GitHub Actions secret LIVEKIT_URL")
+          [[ -n "$LIVEKIT_API_KEY" ]] || missing+=("GitHub Actions secret LIVEKIT_API_KEY")
+          [[ -n "$LIVEKIT_API_SECRET" ]] || missing+=("GitHub Actions secret LIVEKIT_API_SECRET")
+          [[ -n "$SECRET_LIST" ]] || missing+=("GitHub Actions secret LIVEKIT_AGENT_SECRET_LIST")
+          if (( ${#missing[@]} )); then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "## LiveKit deployment not started" >> "$GITHUB_STEP_SUMMARY"
+            echo "Missing prerequisites:" >> "$GITHUB_STEP_SUMMARY"
+            for item in "${missing[@]}"; do echo "- $item" >> "$GITHUB_STEP_SUMMARY"; done
+            echo "::notice::LiveKit deploy skipped because its one-time agent ID and/or GitHub Actions secrets are not configured."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "LiveKit deployment prerequisites are present." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Deploy LiveKit Cloud agent
-        if: ${{ hashFiles('backend/livekit.toml') != '' }}
+        if: steps.readiness.outputs.ready == 'true'
         uses: livekit/deploy-action@v2.12.2
         env:
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
