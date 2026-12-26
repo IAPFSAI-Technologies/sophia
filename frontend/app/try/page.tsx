@@ -58,7 +58,13 @@ export default function TryCall() {
     await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
     setLive({ id: r.call_id, kind: "voice", status: "You are on the call. Speak normally; you can interrupt." });
   }
-  async function createInvite() {\n    begin();\n    setInviteUrl(undefined);\n    const result = await api<{ invite_url: string }>("/try/invite", { body: body() });\n    setInviteUrl(result.invite_url);\n  }\n  async function phone() {
+  async function createInvite() {
+    begin();
+    setInviteUrl(undefined);
+    const result = await api<{ invite_url: string }>("/try/invite", { body: body() });
+    setInviteUrl(result.invite_url);
+  }
+  async function phone() {
     begin();
     if (!window.confirm(`Ring ${pick!.owner} at ${pick!.phone}?`)) return;
     const r = await api<{ call_id: string }>("/try/phone", { body: body() });
@@ -95,13 +101,15 @@ export default function TryCall() {
           {!dues.data?.rows.length && !dues.error && <p className="rounded-md bg-note-wash px-3 py-2 text-sm">No owner records are loaded yet. An administrator can import the synthetic sample CSV from Campaigns before starting a test.</p>}
           {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
-            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Talk with the microphone</Act>\n            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={createInvite}>Create browser call link</Act>
+            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Talk with the microphone</Act>
+            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={createInvite}>Create browser call link</Act>
             {canManage(me) && <Act className="btn w-full" disabled={!pick || !me.phone_ready} onError={setError} run={phone}>Ring the phone</Act>}
             {!me.voice_ready ? <p className="text-sm text-soft">Voice needs the LiveKit and Sarvam keys in backend/.env. The README has the steps.</p> : !me.phone_ready && <p className="text-sm text-soft">Phone calls need a SIP trunk in backend/.env. The README has the steps.</p>}
           </div>}
         </section>
         <section className="sheet flex min-h-96 flex-col p-5">
-          {inviteUrl && <div className="mb-4 rounded-lg bg-paper p-4"><p className="font-medium">Invitation link · valid for 15 minutes</p><p className="my-2 break-all text-sm">{inviteUrl}</p><div className="flex flex-wrap gap-2"><button className="btn btn-main" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => setError(undefined), () => setError("Copy failed. Select and copy the link manually."))}>Copy link</button><button className="btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Join my Sophia browser voice call: " + inviteUrl), "_blank", "noopener,noreferrer")}>Share on WhatsApp</button></div><p className="mt-2 text-xs text-soft">The person must open the link and press Join call. This does not ring their mobile number.</p></div>}\n          <ol className="flex-1 space-y-3" aria-live="polite">
+          {inviteUrl && <div className="mb-4 rounded-lg bg-paper p-4"><p className="font-medium">Invitation link · valid for 15 minutes</p><p className="my-2 break-all text-sm">{inviteUrl}</p><div className="flex flex-wrap gap-2"><button className="btn btn-main" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => setError(undefined), () => setError("Copy failed. Select and copy the link manually."))}>Copy link</button><button className="btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("Join my Sophia browser voice call: " + inviteUrl), "_blank", "noopener,noreferrer")}>Share on WhatsApp</button></div><p className="mt-2 text-xs text-soft">The person must open the link and press Join call. This does not ring their mobile number.</p></div>}
+          <ol className="flex-1 space-y-3" aria-live="polite">
             {!turns.length && <li className="grid h-64 place-items-center text-center text-soft">{live?.status ?? "Play the owner and see how the agent answers. Write in Kannada, Hindi, English or a mix, in any script."}</li>}
             {turns.map((t, i) => <li key={i} className={`max-w-[60ch] rounded-lg px-4 py-2.5 ${t.who === "owner" ? "ml-auto w-fit bg-leaf-wash" : "bg-paper"}`}><span className="block text-sm text-soft">{t.who === "owner" ? "You" : "Agent"}</span>{t.text}</li>)}
           </ol>
