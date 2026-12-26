@@ -64,7 +64,7 @@ def test_everything_needs_sign_in(clean):
     c = TestClient(app)
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin", "/api/try/invite/{invite}"):
+        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin", "/api/simulations/invitations/{invite}"):
             method = next(iter(route.methods - {"HEAD"}))
             url = path.replace("{kind}", "pdf").replace("{action}", "start").replace("{campaign_id}", "1").replace("{item_id}", "1").replace("{user_id}", "1")
             assert c.request(method, url).status_code == 401, path
@@ -156,10 +156,10 @@ def test_typed_call_is_saved_and_in_the_worklist_at_once(people):
     load()
     off = people("off")
     dues = off.get("/api/dues").json()["rows"][0]["id"]
-    call = off.post("/api/try/text", json={"dues_id": dues, "language": "en"}).json()
+    call = off.post("/api/simulations/text", json={"dues_id": dues, "language": "en"}).json()
     out = {}
     for line in ("Yes, speaking", "I will pay tomorrow", "No, that's all"):
-        out = off.post(f"/api/try/text/{call['call_id']}/say", json={"text": line}).json()
+        out = off.post(f"/api/simulations/text/{call['call_id']}/messages", json={"text": line}).json()
     assert out["ended"]
     rows = off.get("/api/worklist").json()["rows"]
     assert rows[0]["call"]["id"] == call["call_id"] and rows[0]["call"]["promised_date"] == str(service.today() + timedelta(days=1))
@@ -210,8 +210,8 @@ def test_language_model_over_http(people, monkeypatch):
     monkeypatch.setattr(c, "llm_model", "m")
     load()
     off = people("off")
-    call = off.post("/api/try/text", json={"dues_id": 1, "language": "en"}).json()
-    sources = [off.post(f"/api/try/text/{call['call_id']}/say", json={"text": t}).json()["source"] for t in ("well the thing with that is it depends", "the neighbours were telling something about it")]
+    call = off.post("/api/simulations/text", json={"dues_id": 1, "language": "en"}).json()
+    sources = [off.post(f"/api/simulations/text/{call['call_id']}/messages", json={"text": t}).json()["source"] for t in ("well the thing with that is it depends", "the neighbours were telling something about it")]
     srv.shutdown()
     print(sources)
     assert seen and "5000" not in "".join(seen) and "9000000001" not in "".join(seen)
