@@ -66,7 +66,7 @@ function Upload() {
   return (
     <section id="dues-upload" className="sheet mb-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2>Dues list</h2><p className="text-soft">{count(dues.data?.total ?? 0)} records. CSV columns: property_id, owner_name, phone, amount_due, period, ward, and if known preferred_language, last_payment_date.</p></div>
+        <div><h2>Dues list</h2><p className="text-soft">{count(dues.data?.total ?? 0)} records. CSV columns: property_id, owner_name, phone, amount_due, period, ward, and if known preferred_language, last_payment_date.</p><a className="mt-2 inline-block text-leaf underline" href="/templates/sophia-dues-template.csv" download>Download CSV template</a></div>
         <input ref={input} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} aria-label="Dues CSV file" onChange={(e) => send(e.target.files?.[0])} />
         <button className="btn" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading the file…" : "Upload CSV"}</button>
       </div>
