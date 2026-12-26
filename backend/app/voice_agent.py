@@ -40,9 +40,20 @@ SIP_STATUS = {486: "busy", 600: "busy", 603: "busy", 480: "switched_off", 404: "
 
 def script_changes(text: str, language: str) -> list[tuple[str, str]]:
     """Split a line so each piece is read by the right voice (the Kannada greeting before Hindi or English)."""
-    if language == "kn" or not re.search(r"[\u0C80-\u0CFF]", text):
-        return [(language, text)]
-    parts = [("kn" if re.search(r"[\u0C80-\u0CFF]", p) else language, p.strip()) for p in re.split(r"(?<=[.!?।])\s+", text) if p.strip()]
+    parts = []
+    for piece in re.split(r"(?<=[.!?।])\s+", text):
+        piece = piece.strip()
+        if not piece:
+            continue
+        if re.search(r"[\u0C80-\u0CFF]", piece):
+            detected = "kn"
+        elif re.search(r"[\u0900-\u097F]", piece):
+            detected = "hi"
+        elif re.search(r"[A-Za-z]", piece):
+            detected = "en"
+        else:
+            detected = language
+        parts.append((detected, piece))
     merged: list[tuple[str, str]] = []
     for lang, piece in parts:
         if merged and merged[-1][0] == lang:
