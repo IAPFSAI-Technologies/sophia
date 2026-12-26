@@ -64,7 +64,7 @@ function Upload() {
     try { setReport(await api<Report>("/dues/upload", { body: form })); dues.reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   }
   return (
-    <section className="sheet mb-5 p-5">
+    <section id="dues-upload" className="sheet mb-5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h2>Dues list</h2><p className="text-soft">{count(dues.data?.total ?? 0)} records. CSV columns: property_id, owner_name, phone, amount_due, period, ward, and if known preferred_language, last_payment_date.</p></div>
         <input ref={input} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} aria-label="Dues CSV file" onChange={(e) => send(e.target.files?.[0])} />
