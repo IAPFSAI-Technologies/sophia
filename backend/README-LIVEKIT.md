@@ -12,50 +12,13 @@ This directory is the deployable LiveKit Agent project for Sophia.
 
 The agent uses the same application code, database models, call flow, and Sarvam STT/TTS as the Sophia backend. It is a separate always-on LiveKit Cloud deployment; the Render web service does not run this worker.
 
-## Automated first-time registration and deployment
+## Render deployment (recommended for this project)
 
-The GitHub Actions workflow now handles both first registration and later code deployments:
+The repository root contains `render.yaml`, which defines an always-on Render Background Worker named `sophia-voice-agent`. It runs `python -m app.voice_agent start` using `backend/Dockerfile` and registers the `property-tax-agent` worker with the existing LiveKit Cloud project. This is the process that receives browser-call dispatches and speaks first.
 
-- If `backend/livekit.toml` has no `[agent].id`, it runs the LiveKit create operation in `ap-south` (Mumbai), persists the generated config to `main`, and waits for the deployment to report Running.
-- Once the ID exists, backend pushes deploy the existing agent and wait for it to become Running.
-- The workflow requires these repository Actions secrets: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_AGENT_SECRET_LIST`. The last secret must contain the worker runtime values listed below, including `SARVAM_API_KEY`, `DATABASE_URL`, and `DATA_KEY`. They are never stored in source code.
+The worker uses the `sophia-shared-runtime` Render Environment Group. Add the existing values for `DATABASE_URL`, `DATA_KEY`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `SARVAM_API_KEY` to that group in Render, then attach the same group to the existing Sophia Web Service. This keeps one shared source of truth in Render; no GitHub Actions secrets or LiveKit agent image deployment are needed for this worker architecture. `DEMO_MODE=true` is intentionally enabled for synthetic browser-call testing.
 
-The first deployment cannot start until those account credentials and runtime secrets have been added to GitHub Actions. The workflow will now perform the registration/deployment itself once those secrets exist; no local CLI setup or manual agent-ID editing is needed.
-
-## First deployment (one-time)
-
-Install the current LiveKit CLI and authenticate to the existing `iapfsai` project:
-
-```bash
-lk cloud auth
-lk project list
-lk project set-default iapfsai
-cd backend
-lk agent create
-```
-
-The CLI registers the agent, builds this directory using this Dockerfile, deploys it, and writes the generated agent ID to `livekit.toml`. Keep `backend/livekit.toml` in the repository (it contains the public project subdomain and agent ID, never credentials) so later deploys target the same agent. This initial registration is a one-time LiveKit account operation; it cannot be completed by a GitHub push alone.
-
-## Automatic deployment from GitHub
-
-After `backend/livekit.toml` has been created and committed, `.github/workflows/deploy-livekit-agent.yml` deploys the worker whenever backend files change on `main`. Add these GitHub Actions secrets under **Settings → Secrets and variables → Actions**:
-
-- `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` — LiveKit Cloud project credentials used by the deploy action.
-- `LIVEKIT_AGENT_SECRET_LIST` — comma-separated runtime secrets for the worker: `SARVAM_API_KEY=...`, `DATABASE_URL=...`, `DATA_KEY=...`, `DEMO_MODE=true`, `LLM_PROVIDER=sarvam`, `AWS_ACCESS_KEY_ID=...`, `AWS_SECRET_ACCESS_KEY=...`, `AWS_ENDPOINT_URL_S3=...`, `AWS_REGION=...`, and `NEON_STORAGE_BUCKET=sophia-recordings`.
-
-The database URL, encryption key, and object-storage credentials must match the Render API service. The worker needs the same object-storage configuration to persist encrypted recordings where the API can retrieve them. Do not put the LiveKit connection credentials inside `LIVEKIT_AGENT_SECRET_LIST`; LiveKit injects its own runtime connection configuration.
-
-The workflow intentionally skips deployment until `backend/livekit.toml` exists. It will start deploying automatically after the one-time agent registration file is committed.
-
-## Subsequent deployments
-
-From the repository root:
-
-```bash
-lk agent deploy backend
-lk agent status backend
-lk agent logs backend
-```
+In Render, create/update the Blueprint from this repository and confirm the `sophia-voice-agent` Background Worker is Running. The worker and web service must use the same database and encryption key.
 
 ## Required runtime secrets
 
