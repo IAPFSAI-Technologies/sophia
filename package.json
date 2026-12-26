@@ -1,0 +1,7 @@
+{
+  "name": "sophia-neon-infrastructure",
+  "private": true,
+  "devDependencies": {
+    "@neon/config": "latest"
+  }
+}
