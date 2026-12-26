@@ -38,14 +38,9 @@ def ensure_initial_admin_token(s: Session) -> str | None:
     configured = config().initial_admin_setup_token
     if configured is None:
         return None
-    token_digest = hashlib.sha256(configured.get_secret_value().encode()).hexdigest()
-    row = s.get(Setting, "initial_admin_setup_token")
-    if row is None:
-        s.add(Setting(key="initial_admin_setup_token", value=token_digest))
-        s.flush()
-    elif row.value != token_digest:
-        row.value = token_digest
-    return token_digest
+    # The one-time token is an operator-held environment secret. Do not persist
+    # even its digest in the application database; compare it directly at claim time.
+    return hashlib.sha256(configured.get_secret_value().encode()).hexdigest()
 
 
 @asynccontextmanager
@@ -212,10 +207,10 @@ def create_initial_admin(body: InitialAdmin, request: Request, response: Respons
         s.execute(text("SELECT pg_advisory_xact_lock(7018)"))
     if s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) != 0:
         raise HTTPException(409, "Administrator setup has already been completed. Please sign in.")
-    row = s.get(Setting, "initial_admin_setup_token")
     configured = config().initial_admin_setup_token
     supplied_digest = hashlib.sha256(body.setup_token.encode()).hexdigest()
-    if configured is None or row is None or not hmac.compare_digest(row.value, supplied_digest):
+    expected_digest = hashlib.sha256(configured.get_secret_value().encode()).hexdigest() if configured else ""
+    if configured is None or not hmac.compare_digest(expected_digest, supplied_digest):
         log_event("initial_admin_setup_rejected", level=logging.WARNING, action="initial_admin_setup", outcome="denied", reason="invalid setup authorization")
         raise HTTPException(403, "The one-time setup token is invalid or setup authorization is not configured.")
     username = body.username.strip().lower()
@@ -224,7 +219,6 @@ def create_initial_admin(body: InitialAdmin, request: Request, response: Respons
     user = User(username=username, name=body.name.strip(), role="administrator", wards=[], password_hash=hash_password(body.password))
     s.add(user)
     s.flush()
-    s.delete(row)
     audit(s, username, "initial_admin_created", f"user:{username}", role="administrator")
     log_event("initial_admin_created", action="initial_admin_setup", actor="administrator", outcome="success")
     response.set_cookie(COOKIE, sign("session", {"id": user.id}), max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=config().secure_cookies)
