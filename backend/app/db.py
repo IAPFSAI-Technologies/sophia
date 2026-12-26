@@ -273,6 +273,12 @@ _GUARDS = {
 
 def make_engine(url: str) -> Engine:
     if not url.startswith("sqlite"):
+        # The project installs psycopg 3 (not psycopg2). Neon supplies a
+        # postgresql:// URL, so select SQLAlchemy's psycopg 3 dialect explicitly.
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url.removeprefix("postgres://")
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url.removeprefix("postgresql://")
         return create_engine(url, pool_pre_ping=True)
     engine = create_engine(url, connect_args={"timeout": 30, "check_same_thread": False})
 
