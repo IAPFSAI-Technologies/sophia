@@ -218,13 +218,11 @@ def test_language_model_over_http(people, monkeypatch):
 
 
 def test_first_admin_is_created_through_database_setup(clean):
-    from app.security import decrypt
     from app.db import Setting
 
+    token = "test-initial-admin-setup-token-with-32-bytes"
     client = TestClient(app)
-    assert client.get("/api/setup/status").json() == {"setup_required": True}
-    with session() as s:
-        token = decrypt(s.get(Setting, "initial_admin_setup_token").value)
+    assert client.get("/api/setup/status").json() == {"setup_required": True, "setup_available": True}
 
     response = client.post("/api/setup/admin", json={
         "setup_token": token,
@@ -234,7 +232,7 @@ def test_first_admin_is_created_through_database_setup(clean):
     })
     assert response.status_code == 200
     assert response.json()["role"] == "administrator"
-    assert client.get("/api/setup/status").json() == {"setup_required": False}
+    assert client.get("/api/setup/status").json() == {"setup_required": False, "setup_available": False}
     assert client.get("/api/me").status_code == 200
     with session() as s:
         user = s.scalar(select(User).where(User.username == "root.admin"))
@@ -254,7 +252,7 @@ def test_first_admin_setup_rejects_invalid_token(clean):
         "password": "a-strong-password-123",
     })
     assert response.status_code == 403
-    assert client.get("/api/setup/status").json() == {"setup_required": True}
+    assert client.get("/api/setup/status").json() == {"setup_required": True, "setup_available": True}
 
 
 
