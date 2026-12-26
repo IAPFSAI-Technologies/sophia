@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, text
@@ -57,6 +58,20 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Property tax calling agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    request_id = request_id_var.get()
+    safe_errors = []
+    for error in exc.errors():
+        location = [part if isinstance(part, (str, int)) else str(part) for part in error.get("loc", [])]
+        safe_errors.append({"loc": location, "msg": str(error.get("msg", "Invalid value"))[:160], "type": str(error.get("type", "value_error"))[:80]})
+    log_event("request_validation_failed", level=logging.WARNING, method=request.method,
+              route=getattr(request.scope.get("route"), "path", "/unmatched"),
+              status_code=422, reason="request validation failed")
+    return JSONResponse(status_code=422, content={"detail": safe_errors},
+                        headers={"X-Request-ID": request_id})
 
 
 @app.middleware("http")
