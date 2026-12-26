@@ -9,7 +9,7 @@ import { api, rupees, useLoad, type DuesRow } from "@/lib/api";
 type Turn = { who: "agent" | "owner"; text: string };
 type Live = { id: string; kind: "text" | "voice" | "phone"; status: string };
 
-export default function TryCall() {
+export default function CallSimulatorPage() {
   const me = useMe();
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<DuesRow>();
