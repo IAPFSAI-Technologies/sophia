@@ -45,10 +45,14 @@ def detect_language(text: str, current: str, stt_language: str | None = None) ->
     if kn_hits or hi_hits:
         return "kn" if kn_hits >= hi_hits else "hi"
     content = [w for w in words if w not in FILLER]
+    # Prefer recognizer metadata for Latin-script speech. This distinguishes
+    # Hindi/Kannada spoken in Latin transliteration from English.
+    if content and stt_language:
+        detected = stt_language.lower().replace("_", "-").split("-", 1)[0]
+        if detected in ("kn", "hi", "en"):
+            return detected
     if len(content) >= 2:
         return "en"
-    if stt_language and len(content) >= 1 and stt_language[:2] in ("kn", "hi"):
-        return stt_language[:2]
     return current
 
 
