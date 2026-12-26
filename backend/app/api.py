@@ -248,11 +248,23 @@ def recording(token: str, me: Me, s: DB) -> Response:
     if not data or data["user"] != me.id:
         raise HTTPException(403, "This link has expired. Open the call again.")
     c = visible_call(s, me, data["call"])
-    path = config().recordings_dir / (c.recording or "-")
-    if not path.is_file():
+    if not c.recording:
         raise HTTPException(404, "The recording file is missing")
+    try:
+        from .storage import configured as storage_configured, get_recording
+        if storage_configured():
+            encrypted = get_recording(c.recording)
+        else:
+            path = config().recordings_dir / c.recording
+            if not path.is_file():
+                raise HTTPException(404, "The recording file is missing")
+            encrypted = path.read_bytes()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Recording storage is temporarily unavailable") from exc
     audit(s, me.username, "recording_played", f"call:{c.id}")
-    return Response(decrypt_bytes(path.read_bytes()), media_type="audio/ogg", headers={"Content-Disposition": 'inline; filename="call.ogg"'})
+    return Response(decrypt_bytes(encrypted), media_type="audio/ogg", headers={"Content-Disposition": 'inline; filename="call.ogg"'})
 
 
 # --- worklist -------------------------------------------------------------------------
