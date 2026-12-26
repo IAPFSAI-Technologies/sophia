@@ -433,6 +433,20 @@ def add_note(item_id: int, body: NoteIn, me: Editor, s: DB) -> dict:
 
 
 # --- dues and campaigns ------------------------------------------------------------------
+@app.post("/api/dues/demo")
+def load_demo_dues(me: Admin, s: DB) -> dict:
+    """Load the repository's clearly synthetic owner records once for a demo."""
+    if not config().demo_mode:
+        raise HTTPException(403, "Synthetic demo records are disabled outside demo mode")
+    total = s.scalar(select(func.count()).select_from(Dues)) or 0
+    if total:
+        return {"loaded": False, "total": total, "message": "Existing owner records were left unchanged."}
+    sample = ROOT / "data" / "sample_dues.csv"
+    if not sample.is_file():
+        raise HTTPException(503, "The synthetic sample dataset is unavailable.")
+    return {"loaded": True, **service.import_dues(s, sample.read_bytes(), me.username)}
+
+
 @app.post("/api/dues/upload")
 def upload(me: Manager, s: DB, file: Annotated[UploadFile, File()]) -> dict:
     raw = file.file.read(20_000_001)
