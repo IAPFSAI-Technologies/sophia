@@ -1,6 +1,8 @@
-# Property tax calling agent
+# Sophia — GBA Property Tax Voice Operations
 
-An automated agent that phones property owners about unpaid dues in Kannada, Hindi or English, notes what they say, and gives ward officers a list to act on. Built for GBA Problem Statement 7, demo stage. It never takes a payment.
+A production-oriented multilingual property-tax outreach and officer workflow platform for GBA Problem Statement 7. It supports Kannada, Hindi, English and mixed-language conversations; records outcomes; and gives ward officers an auditable worklist. It never collects payments or asks for financial credentials.
+
+**Deployment profiles:** local Docker Compose is the complete self-hosted stack (API, dialer, LiveKit, SIP, PostgreSQL and Redis). `render.yaml` is a constrained evaluation deployment for the Render Free web-service tier; it is not a substitute for always-on telephony, durable storage or background workers.
 
 ## Run it now, without any keys
 
@@ -112,3 +114,12 @@ They cover the conversation, live turn-taking with recorded speech, the calling 
 - Check the calling and consent rules (TRAI, DPDP Act) with GBA's legal team.
 - Set the real holiday list under Settings; the two dates there are placeholders.
 - Measure the reply gap on real phone calls. The target is under 1.5 seconds, never over 3.
+
+
+## Render Free deployment profile
+
+The repository includes a Render Blueprint for a single Docker web service. It uses the platform-provided `PORT`, binds Uvicorn to `0.0.0.0`, and exposes `/api/health` for health checks. Configure `DATABASE_URL` and `DATA_KEY` as secrets before deploying. Keep the calling mode simulated and use synthetic records on this profile.
+
+Render Free services sleep after 15 minutes without inbound traffic, have an ephemeral local filesystem, and do not support persistent disks, one-off jobs, or background workers. Free Postgres is limited to 1 GB and expires after 30 days. Therefore do not use Render Free for durable owner records, recordings, scheduled campaign execution, or unattended live calls. Use an external durable database/object store for evaluation data, and move the dialer/voice worker to supported always-on infrastructure before any real calling.
+
+The app's Docker image is not a 500 MB RAM guarantee: Render Free provides 512 MB instance memory. Measure peak RSS under realistic concurrent API/voice load before enabling production traffic.
