@@ -719,6 +719,45 @@ def try_voice(body: TryCall, me: Editor, s: DB) -> dict:
     return {"call_id": call.id, "url": c.livekit_public_url or c.livekit_url, "token": token}
 
 
+@app.post("/api/try/invite")
+def create_call_invite(body: TryCall, request: Request, me: Editor, s: DB) -> dict:
+    """Create a short-lived browser link for a synthetic-owner conversation with Sophia."""
+    c = config()
+    if not c.voice_ready:
+        raise HTTPException(409, "Browser voice is not configured. LiveKit and Sarvam credentials are required.")
+    call = service.new_call(s, _dues_for_demo(s, me, body.dues_id), "browser", who=me.username)
+    assert call
+    invite = sign("browser_call_invite", {"call_id": call.id})
+    base = str(request.base_url).rstrip("/")
+    return {"call_id": call.id, "invite_url": f"{base}/join?invite={invite}", "expires_in": 900}
+
+
+@app.post("/api/try/invite/{invite}")
+def redeem_call_invite(invite: str) -> dict:
+    """Redeem a short-lived invite and return a narrowly scoped LiveKit token."""
+    from livekit import api
+    from .dialer import AGENT_NAME
+
+    data = unsign("browser_call_invite", invite, max_age=900)
+    if not data or not isinstance(data.get("call_id"), str):
+        raise HTTPException(410, "This call link has expired. Ask the officer for a new link.")
+    c = config()
+    if not c.voice_ready:
+        raise HTTPException(503, "Browser voice is temporarily unavailable.")
+    call_id = data["call_id"]
+    with session() as s:
+        call = s.get(Call, call_id)
+        if call is None or call.state == "ended":
+            raise HTTPException(410, "This call is no longer available.")
+        if call.channel != "browser":
+            raise HTTPException(403, "This link is not a browser call.")
+    room = f"call-{call_id}"
+    token = (api.AccessToken(c.livekit_api_key, c.livekit_api_secret).with_identity("owner").with_ttl(timedelta(minutes=10))
+             .with_grants(api.VideoGrants(room_join=True, room=room, can_publish=True, can_subscribe=True))
+             .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME, metadata=json.dumps({"call_id": call_id}))])).to_jwt())
+    return {"call_id": call_id, "url": c.livekit_public_url or c.livekit_url, "token": token}
+
+
 @app.post("/api/try/phone")
 def try_phone(body: TryCall, me: Manager) -> dict:
     """Ring a consented phone once. The same checks as a campaign apply."""
