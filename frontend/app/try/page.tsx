@@ -19,7 +19,6 @@ export default function TryCall() {
   const [error, setError] = useState<string>();
   const [inviteUrl, setInviteUrl] = useState<string>();
   const [inviteEmail, setInviteEmail] = useState("");
-  const [loadingDemo, setLoadingDemo] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const room = useRef<Room | null>(null);
@@ -39,13 +38,6 @@ export default function TryCall() {
 
   const begin = () => { setTurns([]); setEnded(undefined); };
   const body = () => ({ dues_id: pick!.id });
-  async function loadDemoOwners() {
-    setLoadingDemo(true); setError(undefined);
-    try { await api("/dues/demo", { method: "POST" }); await dues.reload(); }
-    catch (e) { setError((e as Error).message); }
-    finally { setLoadingDemo(false); }
-  }
-
   async function typed() {
     begin();
     const r = await api<{ call_id: string; text: string }>("/try/text", { body: body() });
@@ -106,7 +98,7 @@ export default function TryCall() {
               {dues.data?.rows.map((d) => <option key={d.id} value={d.id}>{d.owner}, {rupees(d.amount)}, {d.ward}</option>)}
             </select></label>
           <p className="text-sm text-soft">Language is detected automatically from the owner’s first clear response. Sophia can switch languages during the conversation.</p>
-          {!dues.data?.rows.length && !dues.error && <div className="rounded-md bg-note-wash px-3 py-3 text-sm space-y-2"><p>No owner/property records are in this database yet. Upload your authorized dues CSV in Campaigns, or load the clearly synthetic sample records for a demonstration.</p>{canManage(me) && <button type="button" className="btn" disabled={loadingDemo} onClick={loadDemoOwners}>{loadingDemo ? "Loading sample records…" : "Load synthetic demo owners"}</button>}</div>}
+          {!dues.data?.rows.length && !dues.error && <div className="rounded-md bg-note-wash px-3 py-3 text-sm"><p>No owner/property records are in this database yet. An administrator can upload an authorized dues CSV from Campaigns.</p><Link className="mt-2 inline-block font-medium text-leaf underline" href="/campaigns#dues-upload">Go to CSV upload</Link></div>}
           {dues.data?.rows.length ? <p className="text-xs text-soft">{dues.data.total} owner/property records available. Select one below to start a browser or text call.</p> : null}
           {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
