@@ -38,6 +38,10 @@ def _fernet() -> Fernet:
     return Fernet(_key())
 
 
+def validate_encryption_key() -> None:
+    _fernet()
+
+
 def encrypt(text: str) -> str:
     return _fernet().encrypt(text.encode()).decode()
 

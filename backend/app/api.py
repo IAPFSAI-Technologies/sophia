@@ -27,7 +27,7 @@ from .db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, No
 from .flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
 from .model import language_model
 from .logging_config import configure_logging, log_event, new_request_id, request_id_var
-from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign
+from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign, validate_encryption_key
 
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
@@ -46,6 +46,7 @@ def ensure_initial_admin_token(s: Session) -> str | None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     configure_logging()
+    validate_encryption_key()
     with session() as s:
         if ensure_initial_admin_token(s) is None and s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) == 0:
             log_event("initial_admin_setup_unconfigured", level=logging.WARNING, action="initial_admin_setup", outcome="blocked", reason="temporary setup secret is not configured")

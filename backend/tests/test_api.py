@@ -255,6 +255,23 @@ def test_first_admin_setup_rejects_invalid_token(clean):
     assert client.get("/api/setup/status").json() == {"setup_required": True, "setup_available": True}
 
 
+def test_shared_database_requires_a_valid_encryption_key(monkeypatch):
+    from app import security
+    from app.config import config
+
+    settings = config()
+    monkeypatch.setattr(settings, "database_url", "postgresql://example.invalid/db")
+    monkeypatch.setattr(settings, "data_key", "")
+    security._fernet.cache_clear()
+    security._key.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="Set DATA_KEY"):
+            security.validate_encryption_key()
+    finally:
+        security._fernet.cache_clear()
+        security._key.cache_clear()
+
+
 
 def test_first_admin_setup_is_available_when_database_only_has_staff_users(clean):
     from app.db import User
