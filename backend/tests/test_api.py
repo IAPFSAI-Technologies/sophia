@@ -255,3 +255,13 @@ def test_first_admin_setup_rejects_invalid_token(clean):
     })
     assert response.status_code == 403
     assert client.get("/api/setup/status").json() == {"setup_required": True}
+
+
+
+def test_first_admin_setup_is_available_when_database_only_has_staff_users(clean):
+    from app.db import User
+    from app.security import hash_password
+    client = TestClient(app)
+    with session() as s:
+        s.add(User(username="officer1", name="Officer", role="officer", wards=[], password_hash=hash_password(PASSWORD)))
+    assert client.get("/api/setup/status").json() == {"setup_required": True}
