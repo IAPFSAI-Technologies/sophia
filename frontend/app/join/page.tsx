@@ -9,10 +9,12 @@ export default function JoinCall() {
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(false);
   const room = useRef<Room | null>(null);
+  const audioTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heardAgentAudio = useRef(false);
 
   useEffect(() => {
     setInvite(new URLSearchParams(window.location.search).get("invite") ?? "");
-    return () => { room.current?.disconnect(); };
+    return () => { if (audioTimer.current) clearTimeout(audioTimer.current); room.current?.disconnect(); };
   }, []);
 
   async function join() {
@@ -28,8 +30,20 @@ export default function JoinCall() {
       const { Room, RoomEvent, Track } = await import("livekit-client");
       const next = new Room();
       room.current = next;
-      next.on(RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach());
+      next.on(RoomEvent.ParticipantConnected, (participant) => {
+        if (participant.identity !== "owner") setStatus("Sophia agent joined. Waiting for its first response…");
+      });
+      next.on(RoomEvent.TrackSubscribed, (track, publication) => {
+        if (track.kind === Track.Kind.Audio) {
+          heardAgentAudio.current = true;
+          if (audioTimer.current) clearTimeout(audioTimer.current);
+          setStatus("Sophia is connected. You can speak now.");
+          const element = track.attach();
+          element.autoplay = true;
+          element.setAttribute("playsinline", "true");
+          document.body.appendChild(element);
+          void element.play().catch(() => setError("Audio is connected but playback was blocked. Turn up media volume and tap the page once."));
+        }
       });
       next.on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((element) => element.remove()));
       next.on(RoomEvent.Disconnected, () => { setConnected(false); setStatus("Call ended."); });
@@ -37,7 +51,13 @@ export default function JoinCall() {
       await next.connect(data.url, data.token);
       await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
       setConnected(true);
-      setStatus("Connected. You can speak now.");
+      setStatus("Connected to the call room. Waiting for Sophia to join…");
+      heardAgentAudio.current = false;
+      audioTimer.current = setTimeout(() => {
+        if (!heardAgentAudio.current) {
+          setStatus("You are connected, but Sophia has not sent any audio. The voice agent worker may be offline or not registered.");
+        }
+      }, 12000);
     } catch (e) {
       setStatus("Not connected");
       setError(e instanceof Error ? e.message : "Could not connect. Check microphone and internet access.");
@@ -45,6 +65,7 @@ export default function JoinCall() {
   }
 
   async function hangUp() {
+    if (audioTimer.current) clearTimeout(audioTimer.current);
     await room.current?.disconnect();
     room.current = null;
     setConnected(false);
