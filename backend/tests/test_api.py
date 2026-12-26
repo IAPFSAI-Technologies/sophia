@@ -263,3 +263,28 @@ def test_first_admin_setup_is_available_when_database_only_has_staff_users(clean
     with session() as s:
         s.add(User(username="officer1", name="Officer", role="officer", wards=[], password_hash=hash_password(PASSWORD)))
     assert client.get("/api/setup/status").json() == {"setup_required": True}
+
+
+def test_structured_logs_allowlist_fields_and_escape_control_characters():
+    import json
+    import logging
+    from app.logging_config import JsonFormatter, request_id_var
+
+    token = request_id_var.set("request-123")
+    try:
+        record = logging.LogRecord("sophia", logging.INFO, __file__, 1, "authentication_failed", (), None)
+        record.event_fields = {
+            "reason": "invalid\ncredential",
+            "actor": "administrator",
+            "password": "must-never-appear",
+            "setup_token": "must-never-appear",
+            "phone": "+919999999999",
+        }
+        output = JsonFormatter().format(record)
+    finally:
+        request_id_var.reset(token)
+    parsed = json.loads(output)
+    assert parsed["request_id"] == "request-123"
+    assert parsed["reason"] == "invalid credential"
+    assert parsed["actor"] == "administrator"
+    assert "password" not in output and "setup_token" not in output and "9999999999" not in output
