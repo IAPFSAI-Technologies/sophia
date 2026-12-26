@@ -140,7 +140,7 @@ cd backend
 .venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000
 ```
 
-Open **http://localhost:8000** in your browser and sign in with the demo credentials provided in `backend/data/demo-logins.txt`.
+Open **http://localhost:8000** in your browser. On an empty database, the first-admin setup screen appears. Use the one-time setup token printed by the backend process, then create the administrator username and password in the screen.
 
 Choose **Test call**, select a sample owner, and enter a sample response to see how the application records the outcome.
 
@@ -179,7 +179,7 @@ Set the following values in the hosting provider's secret/environment settings. 
 | `BOOTSTRAP_ADMIN_NAME` | Initial administrator display name |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Initial administrator password |
 
-Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.
+Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.\n\n### First administrator setup\n\nNo administrator username or password is configured in Render environment variables. When the connected database has no users, Sophia generates a one-time setup token, stores it encrypted in the database and prints it to the service logs. Open the application, copy the token from the Render service logs, and create the first administrator in the setup screen. The password is Argon2-hashed before it is stored in the `users` table. The token is removed after successful setup; subsequent visitors see the normal sign-in form. Keep the existing `DATA_KEY` stable because it protects the encrypted setup token and application data.
 
 ### Render deployment
 
