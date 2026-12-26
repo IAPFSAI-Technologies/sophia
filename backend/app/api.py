@@ -30,7 +30,7 @@ COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
 
 def ensure_initial_admin_token(s: Session, announce: bool = False) -> str | None:
-    if s.scalar(select(func.count()).select_from(User)) != 0:
+    if s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) != 0:
         return None
     row = s.get(Setting, "initial_admin_setup_token")
     created = row is None
@@ -148,7 +148,7 @@ class InitialAdmin(BaseModel):
 
 @app.get("/api/setup/status")
 def setup_status(s: DB) -> dict:
-    required = s.scalar(select(func.count()).select_from(User)) == 0
+    required = s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) == 0
     if required:
         ensure_initial_admin_token(s)
     return {"setup_required": required}
@@ -159,7 +159,7 @@ def create_initial_admin(body: InitialAdmin, request: Request, response: Respons
     # Serialize first-admin claims across workers before checking the empty table.
     if s.get_bind().dialect.name == "postgresql":
         s.execute(text("SELECT pg_advisory_xact_lock(7018)"))
-    if s.scalar(select(func.count()).select_from(User)) != 0:
+    if s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) != 0:
         raise HTTPException(409, "Administrator setup has already been completed. Please sign in.")
     row = s.get(Setting, "initial_admin_setup_token")
     if row is None or not hmac.compare_digest(decrypt(row.value), body.setup_token):
