@@ -86,29 +86,71 @@ function Upload() {
 
 function Create({ wards, close, saved }: { wards: string[]; close: () => void; saved: () => void }) {
   const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [allWards, setAllWards] = useState(true);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const number = (k: string) => (f.get(k) ? Number(f.get(k)) : null);
+    const min = number("min_amount");
+    const max = number("max_amount");
+    if (min !== null && max !== null && min > max) {
+      setError("Minimum amount cannot be greater than maximum amount.");
+      return;
+    }
+    setBusy(true); setError(undefined);
     try {
-      await api("/campaigns", { body: { name: f.get("name"), wards: f.getAll("wards"), period: f.get("period") || null, min_amount: number("min_amount"), max_amount: number("max_amount"), max_attempts: number("max_attempts"), calls_at_once: number("calls_at_once") } });
+      await api("/campaigns", { body: {
+        name: f.get("name"), wards: allWards ? [] : f.getAll("wards"),
+        period: f.get("period") || null, min_amount: min, max_amount: max,
+        max_attempts: number("max_attempts") ?? 3,
+        calls_at_once: number("calls_at_once") ?? 1
+      }});
       saved();
-    } catch (x) { setError((x as Error).message); }
+    } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
   }
   return (
-    <form onSubmit={submit} className="sheet mb-5 space-y-4 p-5">
-      <h2>New campaign</h2>
-      <Problem text={error} />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="field"><span>Name</span><input className="input" name="name" required minLength={2} maxLength={120} autoFocus /></label>
-        <label className="field"><span>Period, for example 2026-27</span><input className="input" name="period" maxLength={20} /></label>
-        <label className="field"><span>Lowest amount (₹)</span><input className="input" name="min_amount" type="number" min={0} /></label>
-        <label className="field"><span>Highest amount (₹)</span><input className="input" name="max_amount" type="number" min={0} /></label>
-        <label className="field"><span>Attempts for each owner</span><input className="input" name="max_attempts" type="number" min={1} max={10} defaultValue={3} /></label>
-        <label className="field"><span>Calls at the same time</span><input className="input" name="calls_at_once" type="number" min={1} max={100} defaultValue={2} /></label>
+    <form onSubmit={submit} className="sheet mb-5 space-y-5 p-5">
+      <div>
+        <p className="text-sm font-semibold text-leaf">CAMPAIGN SETUP · STEP 1 OF 1</p>
+        <h2 className="mt-1 text-xl">Create a calling campaign</h2>
+        <p className="text-soft mt-1">Choose which dues records to include and set safe calling limits. You can review the campaign before starting it.</p>
       </div>
-      <fieldset><legend className="text-soft">Wards. Choose none to call all.</legend><div className="flex flex-wrap gap-x-5">{wards.map((w) => <label key={w} className="flex items-center gap-2 py-1"><input type="checkbox" name="wards" value={w} />{w}</label>)}</div></fieldset>
-      <div className="flex gap-2"><button className="btn btn-main">Save campaign</button><button type="button" className="btn" onClick={close}>Cancel</button></div>
+      <Problem text={error} />
+      <section className="rounded-lg border p-4 space-y-3">
+        <div><h3 className="font-semibold">1. Campaign details</h3><p className="text-soft text-sm">Give this campaign a name your team will recognize.</p></div>
+        <label className="field"><span>Campaign name</span><input className="input max-w-xl" name="name" required minLength={2} maxLength={120} placeholder="e.g. Ward 12 · Property tax follow-up" autoFocus /></label>
+        <label className="field max-w-sm"><span>Tax period (optional)</span><input className="input" name="period" maxLength={20} placeholder="e.g. 2026-27" /><small className="text-soft">Leave blank to include records from every period.</small></label>
+      </section>
+      <section className="rounded-lg border p-4 space-y-3">
+        <div><h3 className="font-semibold">2. Select who to call</h3><p className="text-soft text-sm">Only uploaded dues records that match these filters will be selected.</p></div>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={allWards} onChange={(e) => setAllWards(e.target.checked)} className="mt-1" />
+          <span><strong>All wards</strong><small className="block text-soft">Include eligible records from every ward.</small></span>
+        </label>
+        {!allWards && <fieldset className="rounded-md bg-soft/30 p-3">
+          <legend className="font-medium">Choose one or more wards</legend>
+          {wards.length ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{wards.map((w) => <label key={w} className="flex items-center gap-2"><input type="checkbox" name="wards" value={w} />{w}</label>)}</div> : <p className="text-sm text-soft">No wards are configured for your account yet. Ask an administrator to add wards.</p>}
+        </fieldset>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="field"><span>Minimum dues amount (₹) · optional</span><input className="input" name="min_amount" type="number" min={0} step="1" placeholder="No minimum" /><small className="text-soft">Include owners owing this amount or more.</small></label>
+          <label className="field"><span>Maximum dues amount (₹) · optional</span><input className="input" name="max_amount" type="number" min={0} step="1" placeholder="No maximum" /><small className="text-soft">Include owners owing up to this amount.</small></label>
+        </div>
+      </section>
+      <section className="rounded-lg border p-4 space-y-3">
+        <div><h3 className="font-semibold">3. Calling limits</h3><p className="text-soft text-sm">Start conservatively. These limits control retries and simultaneous calls.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="field"><span>Maximum attempts per owner</span><input className="input" name="max_attempts" type="number" min={1} max={10} defaultValue={3} required /><small className="text-soft">Total attempts for each selected owner (1–10).</small></label>
+          <label className="field"><span>Maximum simultaneous calls</span><input className="input" name="calls_at_once" type="number" min={1} max={5} defaultValue={1} required /><small className="text-soft">How many calls may run at the same time. Demo default: 1.</small></label>
+        </div>
+      </section>
+      <div className="rounded-md bg-leaf-wash p-3 text-sm">
+        <strong>Before starting:</strong> Save creates a draft only. Review the selected records and confirm authorization, consent and calling hours before pressing Start. Use synthetic or consented numbers for demos.
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-main" disabled={busy}>{busy ? "Saving…" : "Save draft campaign"}</button>
+        <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
+      </div>
     </form>
   );
 }
