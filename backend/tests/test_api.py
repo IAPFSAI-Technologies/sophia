@@ -289,3 +289,17 @@ def test_structured_logs_allowlist_fields_and_escape_control_characters():
     assert parsed["reason"] == "invalid credential"
     assert parsed["actor"] == "administrator"
     assert "password" not in output and "setup_token" not in output and "9999999999" not in output
+
+
+
+def test_validation_errors_never_echo_setup_token_or_password(clean):
+    client = TestClient(app)
+    token = "sensitive-setup-token-that-must-not-echo"
+    password = "short-secret-password"
+    response = client.post("/api/setup/admin", json={
+        "setup_token": token, "username": "root.admin",
+        "name": "Administrator", "password": password,
+    })
+    assert response.status_code == 422
+    assert token not in response.text
+    assert password not in response.text
