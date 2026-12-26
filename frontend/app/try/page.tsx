@@ -18,6 +18,7 @@ export default function TryCall() {
   const [ended, setEnded] = useState<string>();
   const [error, setError] = useState<string>();
   const [inviteUrl, setInviteUrl] = useState<string>();
+  const [inviteEmail, setInviteEmail] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const room = useRef<Room | null>(null);
@@ -111,7 +112,7 @@ export default function TryCall() {
           {inviteUrl && <div className="mb-4 rounded-lg bg-paper p-4"><p className="font-medium">Invitation link · valid for 15 minutes</p><p className="my-2 break-all text-sm">{inviteUrl}</p><div className="flex flex-wrap gap-2">
               <button className="btn btn-main" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => setError(undefined), () => setError("Copy failed. Select and copy the link manually."))}>Copy link</button>
               <button className="btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call: " + inviteUrl), "_blank", "noopener,noreferrer")}>Share on WhatsApp</button>
-              <button className="btn" onClick={() => window.location.href = "mailto:?subject=" + encodeURIComponent("Invitation to a Sophia voice call") + "&body=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call:\\n\\n" + inviteUrl + "\\n\\nThis link expires in 15 minutes.")}>Share by email</button>
+              <input className="input min-w-0 flex-1" type="email" placeholder="Client email address" aria-label="Client email address" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /><button className="btn" disabled={!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(inviteEmail)} onClick={() => window.location.href = "mailto:" + encodeURIComponent(inviteEmail) + "?subject=" + encodeURIComponent("Invitation to a Sophia voice call") + "&body=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call:\\n\\n" + inviteUrl + "\\n\\nThis link expires in 15 minutes.")}>Email invitation</button>
             </div><p className="mt-2 text-xs text-soft">The person must open the link and press Join call. This does not ring their mobile number.</p></div>}
           <ol className="flex-1 space-y-3" aria-live="polite">
             {!turns.length && <li className="grid h-64 place-items-center text-center text-soft">{live?.status ?? "Play the owner and see how the agent answers. Write in Kannada, Hindi, English or a mix, in any script."}</li>}
