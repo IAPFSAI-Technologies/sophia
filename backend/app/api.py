@@ -29,19 +29,29 @@ from .security import check_password, decrypt, decrypt_bytes, encrypt, hash_pass
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
 
+def ensure_initial_admin_token(s: Session, announce: bool = False) -> str | None:
+    if s.scalar(select(func.count()).select_from(User)) != 0:
+        return None
+    row = s.get(Setting, "initial_admin_setup_token")
+    created = row is None
+    if created:
+        token = secrets.token_urlsafe(32)
+        row = Setting(key="initial_admin_setup_token", value=encrypt(token))
+        s.add(row)
+        s.flush()
+    else:
+        token = decrypt(row.value)
+    if announce or created:
+        print(f"\nINITIAL ADMIN SETUP TOKEN (one-time; visible only in service logs): {token}\n", flush=True)
+    return token
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # First-admin credentials are entered through the setup screen, never stored
     # in Render environment variables. A one-time token is encrypted in the DB.
     with session() as s:
-        if s.scalar(select(func.count()).select_from(User)) == 0:
-            row = s.get(Setting, "initial_admin_setup_token")
-            if row is None:
-                token = secrets.token_urlsafe(32)
-                s.add(Setting(key="initial_admin_setup_token", value=encrypt(token)))
-            else:
-                token = decrypt(row.value)
-            print(f"\nINITIAL ADMIN SETUP TOKEN (one-time; visible only in service logs): {token}\n", flush=True)
+        ensure_initial_admin_token(s, announce=True)
     yield
 
 
@@ -139,6 +149,8 @@ class InitialAdmin(BaseModel):
 @app.get("/api/setup/status")
 def setup_status(s: DB) -> dict:
     required = s.scalar(select(func.count()).select_from(User)) == 0
+    if required:
+        ensure_initial_admin_token(s)
     return {"setup_required": required}
 
 
