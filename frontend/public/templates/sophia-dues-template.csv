@@ -1,0 +1,2 @@
+property_id,owner_name,phone,amount_due,period,ward,preferred_language,last_payment_date
+DEMO-1001,Sample Owner,9876543210,12500,2026-27,Sample Ward,kn,
