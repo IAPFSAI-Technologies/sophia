@@ -184,7 +184,7 @@ def retry_at(rules: dict, attempts: int) -> datetime:
     start, end = _clock(rules["window_start"]), _clock(rules["window_end"])
     minutes = (end.hour - start.hour) * 60 + end.minute - start.minute
     share = (0.5, 0.85, 0.1)[(attempts - 1) % 3]
-    day = today() + timedelta(days=rules["retry_gap_days"])
+    day = today() + timedelta(days=rules["retry_gap_days"] * attempts)
     return next_slot(rules, datetime.combine(day, start, IST) + timedelta(minutes=int(minutes * share)))
 
 
