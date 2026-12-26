@@ -54,9 +54,28 @@ export default function CallSimulatorPage() {
     room.current = next;
     next.on(RoomEvent.TrackSubscribed, (track) => { if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach()); });
     next.on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()));
-    await next.connect(r.url, r.token);
-    await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
-    setLive({ id: r.call_id, kind: "voice", status: "You are on the call. Speak normally; you can interrupt." });
+    // A connected browser is not a connected AI call. Wait until Sophia's worker
+    // joins the room before telling the officer to speak.
+    let resolveAgent!: () => void;
+    let rejectAgent!: (error: Error) => void;
+    const agentJoined = new Promise<void>((resolve, reject) => { resolveAgent = resolve; rejectAgent = reject; });
+    const onParticipant = (participant: { identity: string }) => { if (participant.identity !== "owner") resolveAgent(); };
+    next.on(RoomEvent.ParticipantConnected, onParticipant);
+    const agentTimeout = setTimeout(() => rejectAgent(new Error("Sophia's AI worker did not join this call. The voice agent service must be running.")), 20000);
+    try {
+      await next.connect(r.url, r.token);
+      if ([...next.remoteParticipants.values()].some((participant) => participant.identity !== "owner")) resolveAgent();
+      await agentJoined;
+      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
+      setLive({ id: r.call_id, kind: "voice", status: "Sophia is connected and will speak first. You can reply or interrupt." });
+    } catch (error) {
+      await next.disconnect();
+      room.current = null;
+      throw error;
+    } finally {
+      clearTimeout(agentTimeout);
+      next.off(RoomEvent.ParticipantConnected, onParticipant);
+    }
   }
   async function createInvite() {
     begin();
