@@ -50,7 +50,8 @@ def script_changes(text: str, language: str) -> list[tuple[str, str]]:
         elif re.search(r"[\u0900-\u097F]", piece):
             detected = "hi"
         elif re.search(r"[A-Za-z]", piece):
-            detected = "en"
+            latin_words = re.findall(r"[A-Za-z]+", piece.lower())
+            detected = language if latin_words and all(word in {"demo", "test"} for word in latin_words) else "en"
         else:
             detected = language
         parts.append((detected, piece))
