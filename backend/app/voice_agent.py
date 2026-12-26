@@ -25,6 +25,7 @@ from .db import Call, now, session, settings
 from .dialer import AGENT_NAME
 from .flow import CallFlow, Result
 from .model import language_model
+from .storage import put_recording
 from .security import encrypt_bytes
 from .service import facts_for, finish_call
 from .understand import demands_floor, is_voicemail
@@ -271,9 +272,13 @@ def _store_recording(ctx: JobContext, call_id: str) -> str | None:
     source = ctx.session_directory / "audio.ogg"
     if not source.exists() or not source.stat().st_size:
         return None
-    config().recordings_dir.mkdir(parents=True, exist_ok=True)
     name = f"{call_id}.ogg.enc"
-    (config().recordings_dir / name).write_bytes(encrypt_bytes(source.read_bytes()))
+    encrypted = encrypt_bytes(source.read_bytes())
+    if __import__("app.storage", fromlist=["configured"]).configured():
+        put_recording(name, encrypted)
+    else:
+        config().recordings_dir.mkdir(parents=True, exist_ok=True)
+        (config().recordings_dir / name).write_bytes(encrypted)
     source.unlink()
     return name
 
