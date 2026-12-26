@@ -9,49 +9,101 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+  actions: read
 
 concurrency:
   group: livekit-agent-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  create-agent:
+    name: Register and deploy first LiveKit agent
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
+    if: ${{ !contains(github.event.head_commit.message, '[skip livekit]') }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check deployment prerequisites
-        id: readiness
+      - name: Check whether an agent ID already exists
+        id: config
+        shell: bash
+        run: |
+          if grep -Eq '^[[:space:]]*id[[:space:]]*=' backend/livekit.toml; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and deploy the agent in India
+        if: steps.config.outputs.exists == 'false'
+        uses: livekit/deploy-action@v2.12.2
         env:
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
           LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
           LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
           SECRET_LIST: ${{ secrets.LIVEKIT_AGENT_SECRET_LIST }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          OPERATION: create
+          REGION: ap-south
+          WORKING_DIRECTORY: backend
+
+      - name: Persist generated LiveKit agent ID on main
+        if: steps.config.outputs.exists == 'false'
+        shell: bash
         run: |
-          missing=()
           if ! grep -Eq '^[[:space:]]*id[[:space:]]*=' backend/livekit.toml; then
-            missing+=("backend/livekit.toml agent ID (one-time lk agent create)")
+            echo "::error::LiveKit create completed without generating backend/livekit.toml agent ID."
+            exit 1
           fi
-          [[ -n "$LIVEKIT_URL" ]] || missing+=("GitHub Actions secret LIVEKIT_URL")
-          [[ -n "$LIVEKIT_API_KEY" ]] || missing+=("GitHub Actions secret LIVEKIT_API_KEY")
-          [[ -n "$LIVEKIT_API_SECRET" ]] || missing+=("GitHub Actions secret LIVEKIT_API_SECRET")
-          [[ -n "$SECRET_LIST" ]] || missing+=("GitHub Actions secret LIVEKIT_AGENT_SECRET_LIST")
-          if (( ${#missing[@]} )); then
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "## LiveKit deployment not started" >> "$GITHUB_STEP_SUMMARY"
-            echo "Missing prerequisites:" >> "$GITHUB_STEP_SUMMARY"
-            for item in "${missing[@]}"; do echo "- $item" >> "$GITHUB_STEP_SUMMARY"; done
-            echo "::notice::LiveKit deploy skipped because its one-time agent ID and/or GitHub Actions secrets are not configured."
+          if ! git diff --quiet -- backend/livekit.toml; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add backend/livekit.toml
+            git commit -m "Register Sophia LiveKit agent [skip livekit]"
+            git push origin HEAD:main
+          fi
+
+      - name: Wait for first deployment to become running
+        if: steps.config.outputs.exists == 'false'
+        uses: livekit/deploy-action@v2.12.2
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        with:
+          OPERATION: status-retry
+          WORKING_DIRECTORY: backend
+          TIMEOUT: 10m
+
+  deploy-agent:
+    name: Deploy updates to existing LiveKit agent
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    if: ${{ !contains(github.event.head_commit.message, '[skip livekit]') }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether an agent ID exists
+        id: config
+        shell: bash
+        run: |
+          if grep -Eq '^[[:space:]]*id[[:space:]]*=' backend/livekit.toml; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-            echo "LiveKit deployment prerequisites are present." >> "$GITHUB_STEP_SUMMARY"
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Deploy LiveKit Cloud agent
-        if: steps.readiness.outputs.ready == 'true'
+        if: steps.config.outputs.exists == 'true'
         uses: livekit/deploy-action@v2.12.2
         env:
           LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
@@ -61,3 +113,15 @@ jobs:
         with:
           OPERATION: deploy
           WORKING_DIRECTORY: backend
+
+      - name: Wait for deployment to become running
+        if: steps.config.outputs.exists == 'true'
+        uses: livekit/deploy-action@v2.12.2
+        env:
+          LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        with:
+          OPERATION: status-retry
+          WORKING_DIRECTORY: backend
+          TIMEOUT: 10m
