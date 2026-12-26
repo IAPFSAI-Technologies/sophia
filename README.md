@@ -177,7 +177,9 @@ Set the following values in the hosting provider's secret/environment settings. 
 | `DATA_KEY` | Application encryption key — back it up securely |
 | `INITIAL_ADMIN_SETUP_TOKEN` | Temporary first-admin enrollment authorization only; remove after setup |
 
-Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.\n\n### First administrator setup
+Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.
+
+### First administrator setup
 
 No administrator username, display name or password is stored in Render environment variables. When the database has no administrator, Sophia exposes the first-run setup screen only if the operator has configured a temporary `INITIAL_ADMIN_SETUP_TOKEN` secret. Generate a high-entropy value with `openssl rand -hex 32`, set it as a temporary Render secret, enter it in the setup screen, and remove it from Render immediately after the first administrator is created. The database stores only its SHA-256 digest; the administrator password is stored as an Argon2 hash. The setup token is never printed to logs.
 
