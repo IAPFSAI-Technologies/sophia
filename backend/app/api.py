@@ -637,7 +637,7 @@ _active_simulations: dict[str, tuple[Brain, list[dict], int, float]] = {}  # typ
 
 def _eligible_owner_dues_for_simulation(s: Session, me: User, dues_id: int) -> list[Dues]:
     if not config().demo_mode:
-        raise HTTPException(403, "Test calls are switched off outside demo mode")
+        raise HTTPException(403, "Call simulations are switched off outside demo mode")
     d = s.get(Dues, dues_id)
     wards = my_wards(me)
     if not d or wards is not None and d.ward not in wards:
@@ -671,7 +671,7 @@ class Said(BaseModel):
 def _simulation_session(call_id: str, me: User) -> tuple[Brain, list[dict]]:
     entry = _active_simulations.get(call_id)
     if not entry or entry[2] != me.id:
-        raise HTTPException(404, "This test call is over")
+        raise HTTPException(404, "This simulation session is no longer active")
     return entry[0], entry[1]
 
 
