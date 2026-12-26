@@ -16,6 +16,7 @@ from livekit.plugins import silero
 from app.brain import Brain
 from app.flow import CallFacts, CallFlow, Dues
 from app.voice_agent import PhoneAgent, conversation, script_changes
+from app.understand import detect_language
 
 FACTS = CallFacts(owner_name="Ramesh Kumar", dues=[Dues("A-12", Decimal(5400), "2026-27", "Rajajinagar")], today=date(2026, 12, 23), language="kn", corporation="Bengaluru West City Corporation", demo=True)
 FRAME = 320  # 20 ms at 16 kHz
@@ -214,3 +215,12 @@ def test_script_changes_selects_each_detected_language():
         ("hi", "आपकी बात."),
         ("en", "Your property tax."),
     ]
+
+def test_language_detection_prefers_recognizer_for_transliterated_speech():
+    assert detect_language("main kal payment karunga", "kn", "hi-IN") == "hi"
+    assert detect_language("I will pay tomorrow", "kn", "en-IN") == "en"
+    assert detect_language("haudu naale kattini", "hi", "kn-IN") == "kn"
+
+def test_language_detection_uses_native_scripts_before_recognizer():
+    assert detect_language("मैं कल भुगतान करूँगा", "kn", "en-IN") == "hi"
+    assert detect_language("ನಾನು ನಾಳೆ ಪಾವತಿಸುತ್ತೇನೆ", "hi", "en-IN") == "kn"
