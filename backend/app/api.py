@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
+import hmac
 import time
 from collections import defaultdict
 from collections.abc import Iterator
@@ -22,25 +24,24 @@ from .config import DEFAULT_SETTINGS, ROOT, config
 from .db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, Note, Setting, Target, User, Ward, WorkItem, audit, audit_intact, now, session, settings
 from .flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
 from .model import language_model
-from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign
+from .security import check_password, decrypt, decrypt_bytes, encrypt, hash_password, mask, normalise_phone, phone_hash, sign, unsign
 
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # First-admin credentials are entered through the setup screen, never stored
+    # in Render environment variables. A one-time token is encrypted in the DB.
     with session() as s:
-        # Render Free has no shell/one-off jobs. Allow a one-time, secret-backed
-        # administrator bootstrap only when the user table is empty.
-        c = config()
-        bootstrap = (c.bootstrap_admin_username.strip().lower(), c.bootstrap_admin_password, c.bootstrap_admin_name.strip())
-        if any(bootstrap):
-            if not all(bootstrap) or len(bootstrap[1]) < 12:
-                raise RuntimeError("Set BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_NAME and a BOOTSTRAP_ADMIN_PASSWORD of at least 12 characters, or leave all three empty.")
-            if s.scalar(select(func.count()).select_from(User)) == 0:
-                username, password, name = bootstrap
-                s.add(User(username=username, name=name, role="administrator", wards=[], password_hash=hash_password(password)))
-                audit(s, "bootstrap", "user_added", f"user:{username}", role="administrator")
+        if s.scalar(select(func.count()).select_from(User)) == 0:
+            row = s.get(Setting, "initial_admin_setup_token")
+            if row is None:
+                token = secrets.token_urlsafe(32)
+                s.add(Setting(key="initial_admin_setup_token", value=encrypt(token)))
+            else:
+                token = decrypt(row.value)
+            print(f"\nINITIAL ADMIN SETUP TOKEN (one-time; visible only in service logs): {token}\n", flush=True)
     yield
 
 
@@ -126,6 +127,41 @@ _failures: dict[str, list[float]] = defaultdict(list)
 class Login(BaseModel):
     username: str = Field(max_length=60)
     password: str = Field(max_length=200)
+
+
+class InitialAdmin(BaseModel):
+    setup_token: str = Field(min_length=20, max_length=200)
+    username: str = Field(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9_.-]+$")
+    name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=12, max_length=200)
+
+
+@app.get("/api/setup/status")
+def setup_status(s: DB) -> dict:
+    required = s.scalar(select(func.count()).select_from(User)) == 0
+    return {"setup_required": required}
+
+
+@app.post("/api/setup/admin")
+def create_initial_admin(body: InitialAdmin, request: Request, response: Response, s: DB) -> dict:
+    # Serialize first-admin claims across workers before checking the empty table.
+    if s.get_bind().dialect.name == "postgresql":
+        s.execute(text("SELECT pg_advisory_xact_lock(7018)"))
+    if s.scalar(select(func.count()).select_from(User)) != 0:
+        raise HTTPException(409, "Administrator setup has already been completed. Please sign in.")
+    row = s.get(Setting, "initial_admin_setup_token")
+    if row is None or not hmac.compare_digest(decrypt(row.value), body.setup_token):
+        raise HTTPException(403, "The one-time setup token is invalid. Check the latest service logs.")
+    username = body.username.strip().lower()
+    if s.scalar(select(User.id).where(User.username == username)):
+        raise HTTPException(409, "That username is already in use.")
+    user = User(username=username, name=body.name.strip(), role="administrator", wards=[], password_hash=hash_password(body.password))
+    s.add(user)
+    s.flush()
+    s.delete(row)
+    audit(s, username, "initial_admin_created", f"user:{username}", role="administrator")
+    response.set_cookie(COOKIE, sign("session", {"id": user.id}), max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=config().secure_cookies)
+    return me_json(user, s)
 
 
 @app.post("/api/login")
