@@ -175,11 +175,17 @@ Set the following values in the hosting provider's secret/environment settings. 
 | `AWS_REGION` | Storage region |
 | `NEON_STORAGE_BUCKET` | Bucket name; default `sophia-recordings` |
 | `DATA_KEY` | Application encryption key — back it up securely |
-| `BOOTSTRAP_ADMIN_USERNAME` | Initial administrator username |
-| `BOOTSTRAP_ADMIN_NAME` | Initial administrator display name |
-| `BOOTSTRAP_ADMIN_PASSWORD` | Initial administrator password |
+| `INITIAL_ADMIN_SETUP_TOKEN` | Temporary first-admin enrollment authorization only; remove after setup |
 
-Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.\n\n### First administrator setup\n\nNo administrator username or password is configured in Render environment variables. When the connected database has no administrator, Sophia generates a one-time setup token, stores it encrypted in the database and prints it to the service logs. Open the application, copy the token from the Render service logs, and create the first administrator in the setup screen. The password is Argon2-hashed before it is stored in the `users` table. The token is removed after successful setup; subsequent visitors see the normal sign-in form. Keep the existing `DATA_KEY` stable because it protects the encrypted setup token and application data.
+Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.\n\n### First administrator setup
+
+No administrator username, display name or password is stored in Render environment variables. When the database has no administrator, Sophia exposes the first-run setup screen only if the operator has configured a temporary `INITIAL_ADMIN_SETUP_TOKEN` secret. Generate a high-entropy value with `openssl rand -hex 32`, set it as a temporary Render secret, enter it in the setup screen, and remove it from Render immediately after the first administrator is created. The database stores only its SHA-256 digest; the administrator password is stored as an Argon2 hash. The setup token is never printed to logs.
+
+### Application logging
+
+Sophia writes structured JSON logs to standard output for Render collection. Each request includes a generated/validated correlation ID, route template, HTTP method, status and duration. Authentication and initial-admin setup outcomes are recorded as security events. Request bodies, query strings, cookies, authorization headers, passwords, setup tokens, phone numbers, transcripts, recordings and exception messages are excluded. Logs use an allowlist of metadata fields and escape control characters.
+
+The `X-Request-ID` response header is returned to clients for support correlation. Do not paste secrets or citizen data into support requests.
 
 ### Render deployment
 
