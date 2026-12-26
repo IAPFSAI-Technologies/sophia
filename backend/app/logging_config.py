@@ -45,10 +45,11 @@ class JsonFormatter(logging.Formatter):
 def configure_logging() -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
-    root = logging.getLogger()
-    root.handlers.clear()
-    root.addHandler(handler)
-    root.setLevel(logging.INFO)
+    logger = logging.getLogger("sophia")
+    logger.handlers.clear()
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
     # Avoid duplicate access logs; Sophia's middleware emits one safe access event.
     logging.getLogger("uvicorn.access").disabled = True
 
