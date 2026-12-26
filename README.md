@@ -118,7 +118,7 @@ They cover the conversation, live turn-taking with recorded speech, the calling 
 
 ## Render Free deployment profile
 
-The repository includes a Render Blueprint for a single Docker web service. It uses the platform-provided `PORT`, binds Uvicorn to `0.0.0.0`, and exposes `/api/health` for health checks. Configure `DATABASE_URL` and `DATA_KEY` as secrets before deploying. Keep the calling mode simulated and use synthetic records on this profile.
+The repository includes a Render Blueprint for a single Docker web service. It uses the platform-provided `PORT`, binds Uvicorn to `0.0.0.0`, and exposes `/api/health` for health checks. Configure `DATA_KEY`, `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_NAME` and a `BOOTSTRAP_ADMIN_PASSWORD` (at least 12 characters) as secrets before deploying. The app creates the first administrator only when the users table is empty; remove the three bootstrap secrets after first successful login. The Blueprint provisions a temporary Render Postgres database in Singapore. Keep the calling mode simulated and use synthetic records on this profile.
 
 Render Free services sleep after 15 minutes without inbound traffic, have an ephemeral local filesystem, and do not support persistent disks, one-off jobs, or background workers. Free Postgres is limited to 1 GB and expires after 30 days. Therefore do not use Render Free for durable owner records, recordings, scheduled campaign execution, or unattended live calls. Use an external durable database/object store for evaluation data, and move the dialer/voice worker to supported always-on infrastructure before any real calling.
 
