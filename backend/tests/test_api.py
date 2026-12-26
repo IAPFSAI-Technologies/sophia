@@ -262,7 +262,8 @@ def test_first_admin_setup_is_available_when_database_only_has_staff_users(clean
     client = TestClient(app)
     with session() as s:
         s.add(User(username="officer1", name="Officer", role="officer", wards=[], password_hash=hash_password(PASSWORD)))
-    assert client.get("/api/setup/status").json() == {"setup_required": True}
+    assert client.get("/api/setup/status", headers={"X-Request-ID": "support-123"}).json() == {"setup_required": True, "setup_available": True}
+    assert client.get("/api/setup/status", headers={"X-Request-ID": "support-123"}).headers["x-request-id"] == "support-123"
 
 
 def test_structured_logs_allowlist_fields_and_escape_control_characters():
