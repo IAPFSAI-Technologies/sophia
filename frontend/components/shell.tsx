@@ -94,7 +94,7 @@ function SignIn({ onDone }: { onDone: (me: Me) => void }) {
         ) : setupRequired ? <>
           <label className="field mb-4"><span>One-time setup token</span><input className="input" name="setup_token" autoComplete="off" required /></label>
           <label className="field mb-4"><span>Administrator name</span><input className="input" name="name" autoComplete="name" required minLength={2} maxLength={120} /></label>
-          <label className="field mb-4"><span>Username</span><input className="input" name="username" autoComplete="username" autoCapitalize="none" required minLength={3} maxLength={60} pattern="[a-zA-Z0-9_.-]+" /></label>
+          <label className="field mb-4"><span>Username</span><input className="input" name="username" autoComplete="username" autoCapitalize="none" required minLength={3} maxLength={60} pattern="[a-zA-Z0-9_.\\x2d]+" /></label>
           <label className="field mb-6"><span>Create password</span><input className="input" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={200} /></label>
           <p className="mb-4 text-sm text-soft">Enter the temporary setup authorization token supplied by the system operator. It is never written to application logs. Your password is stored as a secure Argon2 hash in the database.</p>
         </> : <>
