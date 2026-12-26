@@ -11,6 +11,9 @@ class Config(BaseSettings):
 
     database_url: str = f"sqlite:///{ROOT / 'data' / 'demo.db'}"
     data_key: str = ""  # Fernet key: phones, transcripts and recordings are encrypted with it
+    bootstrap_admin_username: str = ""
+    bootstrap_admin_password: str = ""
+    bootstrap_admin_name: str = ""
     recordings_dir: Path = ROOT / "data" / "recordings"
     secure_cookies: bool = False  # true behind HTTPS
     corporation: str = "Bengaluru West City Corporation"
