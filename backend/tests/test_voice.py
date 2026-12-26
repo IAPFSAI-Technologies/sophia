@@ -203,3 +203,14 @@ def test_kannada_greeting_is_read_by_the_kannada_voice():
     parts = script_changes("ನಮಸ್ಕಾರ. This is a demo call. Am I speaking with Priya?", "en")
     assert parts == [("kn", "ನಮಸ್ಕಾರ."), ("en", "This is a demo call. Am I speaking with Priya?")]
     assert script_changes("ನಮಸ್ಕಾರ. Demo.", "kn") == [("kn", "ನಮಸ್ಕಾರ. Demo.")]
+
+def test_script_changes_selects_each_detected_language():
+    parts = script_changes("ನಮಸ್ಕಾರ. नमस्ते. Hello. ನಿಮ್ಮ ತೆರಿಗೆ ಬಗ್ಗೆ. आपकी बात. Your property tax.", "kn")
+    assert parts == [
+        ("kn", "ನಮಸ್ಕಾರ."),
+        ("hi", "नमस्ते."),
+        ("en", "Hello."),
+        ("kn", "ನಿಮ್ಮ ತೆರಿಗೆ ಬಗ್ಗೆ."),
+        ("hi", "आपकी बात."),
+        ("en", "Your property tax."),
+    ]
