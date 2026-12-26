@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { useMe } from "@/components/shell";
 import { Empty, Page, Problem, Waiting, WardPick } from "@/components/ui";
 import { addDays, count, label, paise, query, rupees, shortDay, useLoad, type Campaign, type Dash } from "@/lib/api";
@@ -15,6 +16,7 @@ export default function Dashboard() {
   const t = d?.totals;
   return (
     <Page title="Dashboard" actions={<>
+      {["administrator", "supervisor"].includes(me.role) && <Link className="btn btn-main" href="/campaigns#dues-upload">Upload property CSV</Link>}
       <WardPick wards={me.wards} value={ward} onChange={setWard} />
       <label className="field"><span>Campaign</span><select className="input min-w-44" value={campaign} onChange={(e) => setCampaign(e.target.value)}><option value="">All campaigns</option>{campaigns.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label className="field"><span>From</span><input className="input" type="date" value={start} max={end} onChange={(e) => setStart(e.target.value)} /></label>
