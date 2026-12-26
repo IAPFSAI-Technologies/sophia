@@ -13,7 +13,6 @@ export default function TryCall() {
   const me = useMe();
   const [q, setQ] = useState("");
   const [chosen, setChosen] = useState<DuesRow>();
-  const [language, setLanguage] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [live, setLive] = useState<Live>();
   const [ended, setEnded] = useState<string>();
@@ -36,7 +35,7 @@ export default function TryCall() {
   }, [live]);
 
   const begin = () => { setTurns([]); setEnded(undefined); };
-  const body = () => ({ dues_id: pick!.id, language: language || null });
+  const body = () => ({ dues_id: pick!.id });
 
   async function typed() {
     begin();
@@ -91,7 +90,8 @@ export default function TryCall() {
             <select className="input" disabled={!!live} value={pick?.id ?? ""} onChange={(e) => setChosen(dues.data?.rows.find((d) => d.id === Number(e.target.value)))}>
               {dues.data?.rows.map((d) => <option key={d.id} value={d.id}>{d.owner}, {rupees(d.amount)}, {d.ward}</option>)}
             </select></label>
-          <label className="field"><span>First language</span><select className="input" disabled={!!live} value={language} onChange={(e) => setLanguage(e.target.value)}><option value="">{pick ? `On record: ${label(pick.language)}` : "On record"}</option><option value="kn">Kannada</option><option value="hi">Hindi</option><option value="en">English</option></select></label>
+          <p className="text-sm text-soft">Language is detected automatically from the owner’s first clear response. Sophia can switch languages during the conversation.</p>
+          {!dues.data?.rows.length && !dues.error && <p className="rounded-md bg-note-wash px-3 py-2 text-sm">No owner records are loaded yet. An administrator can import the synthetic sample CSV from Campaigns before starting a test.</p>}
           {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
             <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Talk with the microphone</Act>
