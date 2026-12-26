@@ -64,7 +64,7 @@ def test_everything_needs_sign_in(clean):
     c = TestClient(app)
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin"):
+        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin", "/api/try/invite/{invite}"):
             method = next(iter(route.methods - {"HEAD"}))
             url = path.replace("{kind}", "pdf").replace("{action}", "start").replace("{campaign_id}", "1").replace("{item_id}", "1").replace("{user_id}", "1")
             assert c.request(method, url).status_code == 401, path
