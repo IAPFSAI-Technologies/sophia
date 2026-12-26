@@ -26,7 +26,7 @@ from .db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, No
 from .flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
 from .model import language_model
 from .logging_config import configure_logging, log_event, new_request_id, request_id_var
-from .security import check_password, decrypt, decrypt_bytes, encrypt, hash_password, mask, normalise_phone, phone_hash, sign, unsign
+from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign
 
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
