@@ -2,7 +2,7 @@
 # are deliberately external because Render Free has no worker, persistent disk, or UDP SIP support.
 services:
   - type: web
-    name: sophia-property-tax-agent
+    name: sophia
     runtime: docker
     region: virginia
     plan: free
