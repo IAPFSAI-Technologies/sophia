@@ -67,7 +67,7 @@ export default function CallSimulatorPage() {
       if ([...next.remoteParticipants.values()].some((participant) => participant.identity !== "owner")) resolveAgent();
       await agentJoined;
       await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
-      setLive({ id: r.call_id, kind: "voice", status: "Sophia is connected and will speak first. You can reply or interrupt." });
+      setLive({ id: r.call_id, kind: "voice", status: "Sophia is connected. She will greet first; reply as the property owner." });
     } catch (error) {
       await next.disconnect();
       room.current = null;
@@ -118,10 +118,10 @@ export default function CallSimulatorPage() {
             </select></label>
           <p className="text-sm text-soft">Language is detected automatically from the owner’s first clear response. Sophia can switch languages during the conversation.</p>
           {!dues.data?.rows.length && !dues.error && <div className="rounded-md bg-note-wash px-3 py-3 text-sm"><p>No owner/property records are in this database yet. An administrator can upload an authorized dues CSV from Campaigns.</p><Link className="mt-2 inline-block font-medium text-leaf underline" href="/campaigns#dues-upload">Go to CSV upload</Link></div>}
-          {dues.data?.rows.length ? <p className="text-xs text-soft">{dues.data.total} owner/property records available. Select one below to start a browser or text call.</p> : null}
+          {dues.data?.rows.length ? <p className="text-xs text-soft">{dues.data.total} owner/property records available. Select one below to start an AI voice or text simulation.</p> : null}
           {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
-            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Talk with the microphone</Act>
+            <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Start AI voice conversation</Act>
             <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={createInvite}>Create browser call link</Act>
             {canManage(me) && <Act className="btn w-full" disabled={!pick || !me.phone_ready} onError={setError} run={phone}>Ring the phone</Act>}
             {!me.voice_ready ? <p className="text-sm text-soft">Voice needs the LiveKit and Sarvam keys in backend/.env. The README has the steps.</p> : !me.phone_ready && <p className="text-sm text-soft">Phone calls need a SIP trunk in backend/.env. The README has the steps.</p>}
@@ -134,7 +134,7 @@ export default function CallSimulatorPage() {
               <input className="input min-w-0 flex-1" type="email" placeholder="Client email address" aria-label="Client email address" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /><button className="btn" disabled={!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(inviteEmail)} onClick={() => window.location.href = "mailto:" + encodeURIComponent(inviteEmail) + "?subject=" + encodeURIComponent("Invitation to a Sophia voice call") + "&body=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call:\\n\\n" + inviteUrl + "\\n\\nThis link expires in 15 minutes.")}>Email invitation</button>
             </div><p className="mt-2 text-xs text-soft">The person must open the link and press Join call. This does not ring their mobile number.</p></div>}
           <ol className="flex-1 space-y-3" aria-live="polite">
-            {!turns.length && <li className="grid h-64 place-items-center text-center text-soft">{live?.status ?? "Play the owner and see how the agent answers. Write in Kannada, Hindi, English or a mix, in any script."}</li>}
+            {!turns.length && <li className="grid h-64 place-items-center text-center text-soft">{live?.status ?? "Start a conversation with Sophia. She speaks first; respond as the property owner in Kannada, Hindi, English or a mix."}</li>}
             {turns.map((t, i) => <li key={i} className={`max-w-[60ch] rounded-lg px-4 py-2.5 ${t.who === "owner" ? "ml-auto w-fit bg-leaf-wash" : "bg-paper"}`}><span className="block text-sm text-soft">{t.who === "owner" ? "You" : "Agent"}</span>{t.text}</li>)}
           </ol>
           <div ref={bottom} />
