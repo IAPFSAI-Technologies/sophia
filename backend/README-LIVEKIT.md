@@ -12,6 +12,16 @@ This directory is the deployable LiveKit Agent project for Sophia.
 
 The agent uses the same application code, database models, call flow, and Sarvam STT/TTS as the Sophia backend. It is a separate always-on LiveKit Cloud deployment; the Render web service does not run this worker.
 
+## Automated first-time registration and deployment
+
+The GitHub Actions workflow now handles both first registration and later code deployments:
+
+- If `backend/livekit.toml` has no `[agent].id`, it runs the LiveKit create operation in `ap-south` (Mumbai), persists the generated config to `main`, and waits for the deployment to report Running.
+- Once the ID exists, backend pushes deploy the existing agent and wait for it to become Running.
+- The workflow requires these repository Actions secrets: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and `LIVEKIT_AGENT_SECRET_LIST`. The last secret must contain the worker runtime values listed below, including `SARVAM_API_KEY`, `DATABASE_URL`, and `DATA_KEY`. They are never stored in source code.
+
+The first deployment cannot start until those account credentials and runtime secrets have been added to GitHub Actions. The workflow will now perform the registration/deployment itself once those secrets exist; no local CLI setup or manual agent-ID editing is needed.
+
 ## First deployment (one-time)
 
 Install the current LiveKit CLI and authenticate to the existing `iapfsai` project:
