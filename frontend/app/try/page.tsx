@@ -19,6 +19,7 @@ export default function TryCall() {
   const [error, setError] = useState<string>();
   const [inviteUrl, setInviteUrl] = useState<string>();
   const [inviteEmail, setInviteEmail] = useState("");
+  const [loadingDemo, setLoadingDemo] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const room = useRef<Room | null>(null);
@@ -38,6 +39,12 @@ export default function TryCall() {
 
   const begin = () => { setTurns([]); setEnded(undefined); };
   const body = () => ({ dues_id: pick!.id });
+  async function loadDemoOwners() {
+    setLoadingDemo(true); setError(undefined);
+    try { await api("/dues/demo", { method: "POST" }); await dues.reload(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setLoadingDemo(false); }
+  }
 
   async function typed() {
     begin();
@@ -93,13 +100,14 @@ export default function TryCall() {
       <Problem text={error ?? dues.error} />
       <div className="grid items-start gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <section className="sheet space-y-4 p-5">
-          <label className="field"><span>Find an owner</span><input className="input" value={q} disabled={!!live} placeholder="Name or property ID" onChange={(e) => { setQ(e.target.value); setChosen(undefined); }} /></label>
-          <label className="field"><span>Owner</span>
+          <label className="field"><span>Search owner or property (optional)</span><input className="input" value={q} disabled={!!live} placeholder="Type owner name or property ID" onChange={(e) => { setQ(e.target.value); setChosen(undefined); }} /></label>
+          <label className="field"><span>Select owner / property</span>
             <select className="input" disabled={!!live} value={pick?.id ?? ""} onChange={(e) => setChosen(dues.data?.rows.find((d) => d.id === Number(e.target.value)))}>
               {dues.data?.rows.map((d) => <option key={d.id} value={d.id}>{d.owner}, {rupees(d.amount)}, {d.ward}</option>)}
             </select></label>
           <p className="text-sm text-soft">Language is detected automatically from the owner’s first clear response. Sophia can switch languages during the conversation.</p>
-          {!dues.data?.rows.length && !dues.error && <p className="rounded-md bg-note-wash px-3 py-2 text-sm">No owner records are loaded yet. An administrator can import the synthetic sample CSV from Campaigns before starting a test.</p>}
+          {!dues.data?.rows.length && !dues.error && <div className="rounded-md bg-note-wash px-3 py-3 text-sm space-y-2"><p>No owner/property records are in this database yet. Upload your authorized dues CSV in Campaigns, or load the clearly synthetic sample records for a demonstration.</p>{canManage(me) && <button type="button" className="btn" disabled={loadingDemo} onClick={loadDemoOwners}>{loadingDemo ? "Loading sample records…" : "Load synthetic demo owners"}</button>}</div>}
+          {dues.data?.rows.length ? <p className="text-xs text-soft">{dues.data.total} owner/property records available. Select one below to start a browser or text call.</p> : null}
           {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
             <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Talk with the microphone</Act>
