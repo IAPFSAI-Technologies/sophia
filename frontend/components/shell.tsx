@@ -46,7 +46,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </aside>
         <main className="min-w-0 px-4 py-6 sm:px-8">
-          {me.demo && <p className="mb-5 rounded-md bg-note-wash px-4 py-2 text-note">Demo. Owners, properties and amounts here are made up.</p>}
           {children}
         </main>
       </div>
