@@ -696,7 +696,7 @@ def continue_text_simulation(call_id: str, body: Said, me: Editor, s: DB) -> dic
 @app.post("/api/simulations/text/{call_id}/end")
 def end_text_simulation(call_id: str, me: Editor, s: DB) -> dict:
     brain, turns = _simulation_session(call_id, me)
-    _live.pop(call_id, None)
+    _active_simulations.pop(call_id, None)
     service.finish_call(s, call_id, brain.flow.finish(), turns)
     return {}
 
@@ -765,7 +765,7 @@ def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
     if not config().phone_ready:
         raise HTTPException(409, "Phone calling is not set up yet. Add the SIP trunk to backend/.env")
     with session() as s:
-        dues = _dues_for_demo(s, me, body.dues_id)
+        dues = _eligible_owner_dues_for_simulation(s, me, body.dues_id)
         if dues[0].phone not in config().consented:
             raise HTTPException(409, "This number is not on the consent list (CONSENTED_NUMBERS), so it cannot be called in a demo")
         if s.get(DoNotCall, dues[0].phone_hash):
