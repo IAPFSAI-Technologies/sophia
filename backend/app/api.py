@@ -13,7 +13,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from . import reports, service
@@ -29,8 +29,18 @@ COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    with session():
-        pass  # create tables now, not on the first request
+    with session() as s:
+        # Render Free has no shell/one-off jobs. Allow a one-time, secret-backed
+        # administrator bootstrap only when the user table is empty.
+        c = config()
+        bootstrap = (c.bootstrap_admin_username.strip().lower(), c.bootstrap_admin_password, c.bootstrap_admin_name.strip())
+        if any(bootstrap):
+            if not all(bootstrap) or len(bootstrap[1]) < 12:
+                raise RuntimeError("Set BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_NAME and a BOOTSTRAP_ADMIN_PASSWORD of at least 12 characters, or leave all three empty.")
+            if s.scalar(select(func.count()).select_from(User)) == 0:
+                username, password, name = bootstrap
+                s.add(User(username=username, name=name, role="administrator", wards=[], password_hash=hash_password(password)))
+                audit(s, "bootstrap", "user_added", f"user:{username}", role="administrator")
     yield
 
 
@@ -53,6 +63,13 @@ def db() -> Iterator[Session]:
 
 # scope="function" commits before the response is sent, so the next request always sees the change.
 DB = Annotated[Session, Depends(db, scope="function")]
+
+
+@app.get("/api/health", include_in_schema=False)
+def health(s: DB) -> dict:
+    """Render/platform health probe. Confirms the API can reach its configured database."""
+    s.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "ok"}
 
 
 def signed_in(request: Request, s: DB) -> User:

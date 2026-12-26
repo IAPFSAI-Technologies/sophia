@@ -42,11 +42,17 @@ def saved_call(ward="Rajajinagar", **kw) -> str:
         return c.id
 
 
+def test_health_is_public_and_checks_database(clean):
+    response = TestClient(app).get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "ok"}
+
+
 def test_everything_needs_sign_in(clean):
     c = TestClient(app)
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api") and path not in ("/api/login", "/api/logout"):
+        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health"):
             method = next(iter(route.methods - {"HEAD"}))
             url = path.replace("{kind}", "pdf").replace("{action}", "start").replace("{campaign_id}", "1").replace("{item_id}", "1").replace("{user_id}", "1")
             assert c.request(method, url).status_code == 401, path

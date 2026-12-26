@@ -4,6 +4,9 @@
 **/.venv
 **/.env
 **/.git
+**/__pycache__
+**/.pytest_cache
+**/tests/voice
 backend/data/*
 !backend/data/pronunciations.json
 *.pdf

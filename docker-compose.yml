@@ -25,6 +25,10 @@ services:
     command: python -m app.dialer
   agent:
     <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile.voice
+    image: property-tax-voice
     command: python -m app.voice_agent start
     stop_grace_period: 6m # let calls on the line finish
 
