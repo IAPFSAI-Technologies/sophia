@@ -108,11 +108,19 @@ class CallFlow:
         return Reply(text, end)
 
     def opening(self) -> Reply:
-        demo = self.line("demo") if self.facts.demo else ""
-        greet = self.line("greet", corp=self._corp, demo=demo)
-        if self.language == "hi":  # every call opens in Kannada
-            greet = "ನಮಸ್ಕಾರ. " + greet
-        return self._say(greet, self.line("ask_person", name=self._name))
+        # The caller cannot know the owner's preferred language before hearing them.
+        # Use a short multilingual greeting, then follow the first detected response.
+        if self.facts.demo:
+            greet = (
+                "ನಮಸ್ಕಾರ. नमस्ते. Hello. I’m Sophia, an automated assistant for a property-tax demo. "
+                "This is a demo conversation and may be recorded. You can speak in Kannada, Hindi or English."
+            )
+        else:
+            greet = (
+                "ನಮಸ್ಕಾರ. नमस्ते. Hello. I’m Sophia, an automated assistant calling about property tax. "
+                "This call may be recorded. You can speak in Kannada, Hindi or English."
+            )
+        return self._say(greet, f"Am I speaking with {self.facts.owner_name}?")
 
     def _dues_text(self) -> str:
         lang, dues = self.language, self.facts.dues
