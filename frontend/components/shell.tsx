@@ -89,7 +89,9 @@ function SignIn({ onDone }: { onDone: (me: Me) => void }) {
         <h1 className="mb-1">{setupRequired ? "Create administrator" : "Property tax calls"}</h1>
         <p className="mb-6 text-soft">{setupRequired ? "First-time setup. Create the administrator account for this database." : "Sign in with your office account."}</p>
         <Problem text={error} />
-        {setupRequired ? <>
+        {setupRequired && !setupAvailable ? (
+          <p className="mb-4 text-sm text-soft">Administrator setup is locked until the operator configures the temporary INITIAL_ADMIN_SETUP_TOKEN secret in the hosting dashboard. Generate it with a cryptographically secure random generator. Do not put it in source control or application logs.</p>
+        ) : setupRequired ? <>
           <label className="field mb-4"><span>One-time setup token</span><input className="input" name="setup_token" autoComplete="off" required /></label>
           <label className="field mb-4"><span>Administrator name</span><input className="input" name="name" autoComplete="name" required minLength={2} maxLength={120} /></label>
           <label className="field mb-4"><span>Username</span><input className="input" name="username" autoComplete="username" autoCapitalize="none" required minLength={3} maxLength={60} pattern="[a-zA-Z0-9_.-]+" /></label>
