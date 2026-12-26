@@ -215,3 +215,47 @@ def test_language_model_over_http(people, monkeypatch):
     srv.shutdown()
     print(sources)
     assert seen and "5000" not in "".join(seen) and "9000000001" not in "".join(seen)
+
+
+def test_first_admin_is_created_through_database_setup(clean):
+    from app.security import decrypt
+    from app.db import Setting
+
+    client = TestClient(app)
+    assert client.get("/api/setup/status").json() == {"setup_required": True}
+    with session() as s:
+        token = decrypt(s.get(Setting, "initial_admin_setup_token").value)
+
+    response = client.post("/api/setup/admin", json={
+        "setup_token": token,
+        "username": "root.admin",
+        "name": "First Administrator",
+        "password": "a-strong-password-123",
+    })
+    assert response.status_code == 200
+    assert response.json()["role"] == "administrator"
+    assert client.get("/api/setup/status").json() == {"setup_required": False}
+    assert client.get("/api/me").status_code == 200
+    with session() as s:
+        user = s.scalar(select(User).where(User.username == "root.admin"))
+        assert user is not None and user.password_hash != "a-strong-password-123"
+        assert s.get(Setting, "initial_admin_setup_token") is None
+    assert client.post("/api/setup/admin", json={
+        "setup_token": token, "username": "second.admin",
+        "name": "Second Administrator", "password": "another-strong-password-123",
+    }).status_code == 409
+
+
+def test_first_admin_setup_rejects_invalid_token(clean):
+    from app.db import Setting
+    from app.security import encrypt
+    client = TestClient(app)
+    with session() as s:
+        s.add(Setting(key="initial_admin_setup_token", value=encrypt("valid-one-time-token-value-123456")))
+    response = client.post("/api/setup/admin", json={
+        "setup_token": "wrong-token-value-1234567890",
+        "username": "root.admin", "name": "Administrator",
+        "password": "a-strong-password-123",
+    })
+    assert response.status_code == 403
+    assert client.get("/api/setup/status").json() == {"setup_required": True}
