@@ -226,6 +226,7 @@ async def ring(ctx: JobContext, call_id: str, phone: str, ring_seconds: int, max
 @server.rtc_session(agent_name=AGENT_NAME)
 async def entrypoint(ctx: JobContext) -> None:
     call_id = json.loads(ctx.job.metadata)["call_id"]
+    log.info("agent job accepted: call_id=%s room=%s", call_id, ctx.room.name)
     with session() as s:
         call = s.get(Call, call_id)
         if call is None or call.state == "ended":
@@ -235,6 +236,7 @@ async def entrypoint(ctx: JobContext) -> None:
         names = [*facts.owner_name.split(), *{d.ward for d in facts.dues if d.ward}, facts.corporation, "property tax", "ಆಸ್ತಿ ತೆರಿಗೆ"]
 
     await ctx.connect()
+    log.info("agent connected to room: call_id=%s room=%s", call_id, ctx.room.name)
     if phone:
         if status := await ring(ctx, call_id, phone, rules["ring_seconds"], rules["max_call_seconds"]):
             with session() as s:
@@ -262,6 +264,7 @@ async def entrypoint(ctx: JobContext) -> None:
     try:
         await voice.start(agent, room=ctx.room, room_options=room_io.RoomOptions(participant_identity="owner"),
                           record={"audio": True, "traces": False, "logs": False, "transcript": False})
+        log.info("voice session started; audio pipeline ready: call_id=%s", call_id)
         await asyncio.wait_for(agent.done.wait(), rules["max_call_seconds"])
     except TimeoutError:
         log.info("call %s reached the length limit", call_id)
