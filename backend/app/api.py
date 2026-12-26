@@ -626,16 +626,16 @@ def audit_log(me: Reader, s: DB, page: int = Query(1, ge=1), action: str | None 
             "rows": [{"id": a.id, "at": a.at, "who": a.who, "action": a.action, "subject": a.subject, "detail": json.loads(a.detail)} for a in rows]}
 
 
-# --- trying a call from the screen ----------------------------------------------------------------
-class TryCall(BaseModel):
+# --- controlled agent simulations ----------------------------------------------------------------
+class SimulationCall(BaseModel):
     dues_id: int
     language: Literal["kn", "hi", "en"] | None = None
 
 
-_live: dict[str, tuple[Brain, list[dict], int, float]] = {}  # typed test calls, held in this process
+_active_simulations: dict[str, tuple[Brain, list[dict], int, float]] = {}  # typed simulation sessions, held in this process
 
 
-def _dues_for_demo(s: Session, me: User, dues_id: int) -> list[Dues]:
+def _eligible_owner_dues_for_simulation(s: Session, me: User, dues_id: int) -> list[Dues]:
     if not config().demo_mode:
         raise HTTPException(403, "Test calls are switched off outside demo mode")
     d = s.get(Dues, dues_id)
@@ -648,9 +648,9 @@ def _dues_for_demo(s: Session, me: User, dues_id: int) -> list[Dues]:
     return found
 
 
-@app.post("/api/try/text")
-def try_text(body: TryCall, me: Editor, s: DB) -> dict:
-    dues = _dues_for_demo(s, me, body.dues_id)
+@app.post("/api/simulations/text")
+def start_text_simulation(body: SimulationCall, me: Editor, s: DB) -> dict:
+    dues = _eligible_owner_dues_for_simulation(s, me, body.dues_id)
     call = service.new_call(s, dues, "text", who=me.username)
     assert call
     facts = service.facts_for(s, call)
@@ -658,9 +658,9 @@ def try_text(body: TryCall, me: Editor, s: DB) -> dict:
     call.state, call.answered_at = "talking", now()
     brain = Brain(CallFlow(facts), language_model())
     text = brain.opening()
-    for old in [k for k, v in _live.items() if time.time() - v[3] > 1800]:
-        _live.pop(old)
-    _live[call.id] = (brain, [{"who": "agent", "text": text, "at": now()}], me.id, time.time())
+    for old in [k for k, v in _active_simulations.items() if time.time() - v[3] > 1800]:
+        _active_simulations.pop(old)
+    _active_simulations[call.id] = (brain, [{"who": "agent", "text": text, "at": now()}], me.id, time.time())
     return {"call_id": call.id, "text": text, "model": brain.model is not None}
 
 
@@ -668,16 +668,16 @@ class Said(BaseModel):
     text: str = Field(default="", max_length=500)  # empty: the owner stayed silent
 
 
-def _mine(call_id: str, me: User) -> tuple[Brain, list[dict]]:
-    entry = _live.get(call_id)
+def _simulation_session(call_id: str, me: User) -> tuple[Brain, list[dict]]:
+    entry = _active_simulations.get(call_id)
     if not entry or entry[2] != me.id:
         raise HTTPException(404, "This test call is over")
     return entry[0], entry[1]
 
 
-@app.post("/api/try/text/{call_id}/say")
-def try_say(call_id: str, body: Said, me: Editor, s: DB) -> dict:
-    brain, turns = _mine(call_id, me)
+@app.post("/api/simulations/text/{call_id}/messages")
+def continue_text_simulation(call_id: str, body: Said, me: Editor, s: DB) -> dict:
+    brain, turns = _simulation_session(call_id, me)
     started = time.monotonic()
     if body.text.strip():
         turns.append({"who": "owner", "text": body.text.strip(), "at": now()})
@@ -688,21 +688,21 @@ def try_say(call_id: str, body: Said, me: Editor, s: DB) -> dict:
         answer = brain.flow.silence().text
     turns.append({"who": "agent", "text": answer, "at": now()})
     if brain.flow.ended:
-        _live.pop(call_id, None)
+        _active_simulations.pop(call_id, None)
         service.finish_call(s, call_id, brain.flow.finish(), turns)
     return {"text": answer, "ended": brain.flow.ended, "language": brain.flow.language, "source": brain.last_source, "ms": int((time.monotonic() - started) * 1000)}
 
 
-@app.post("/api/try/text/{call_id}/hang-up")
-def try_hang_up(call_id: str, me: Editor, s: DB) -> dict:
-    brain, turns = _mine(call_id, me)
+@app.post("/api/simulations/text/{call_id}/end")
+def end_text_simulation(call_id: str, me: Editor, s: DB) -> dict:
+    brain, turns = _simulation_session(call_id, me)
     _live.pop(call_id, None)
     service.finish_call(s, call_id, brain.flow.finish(), turns)
     return {}
 
 
-@app.post("/api/try/voice")
-def try_voice(body: TryCall, me: Editor, s: DB) -> dict:
+@app.post("/api/simulations/voice")
+def start_voice_simulation(body: SimulationCall, me: Editor, s: DB) -> dict:
     """Talk to the agent from this browser's microphone."""
     from livekit import api
 
@@ -710,7 +710,7 @@ def try_voice(body: TryCall, me: Editor, s: DB) -> dict:
     c = config()
     if not c.voice_ready:
         raise HTTPException(409, "Voice is not set up yet. Add the LiveKit and Sarvam keys to backend/.env")
-    call = service.new_call(s, _dues_for_demo(s, me, body.dues_id), "browser", who=me.username)
+    call = service.new_call(s, _eligible_owner_dues_for_simulation(s, me, body.dues_id), "browser", who=me.username)
     assert call
     room = f"call-{call.id}"
     token = (api.AccessToken(c.livekit_api_key, c.livekit_api_secret).with_identity("owner").with_ttl(timedelta(minutes=10))
@@ -719,21 +719,21 @@ def try_voice(body: TryCall, me: Editor, s: DB) -> dict:
     return {"call_id": call.id, "url": c.livekit_public_url or c.livekit_url, "token": token}
 
 
-@app.post("/api/try/invite")
-def create_call_invite(body: TryCall, request: Request, me: Editor, s: DB) -> dict:
+@app.post("/api/simulations/invitations")
+def create_simulation_invitation(body: SimulationCall, request: Request, me: Editor, s: DB) -> dict:
     """Create a short-lived browser link for a synthetic-owner conversation with Sophia."""
     c = config()
     if not c.voice_ready:
         raise HTTPException(409, "Browser voice is not configured. LiveKit and Sarvam credentials are required.")
-    call = service.new_call(s, _dues_for_demo(s, me, body.dues_id), "browser", who=me.username)
+    call = service.new_call(s, _eligible_owner_dues_for_simulation(s, me, body.dues_id), "browser", who=me.username)
     assert call
     invite = sign("browser_call_invite", {"call_id": call.id})
     base = str(request.base_url).rstrip("/")
     return {"call_id": call.id, "invite_url": f"{base}/join?invite={invite}", "expires_in": 900}
 
 
-@app.post("/api/try/invite/{invite}")
-def redeem_call_invite(invite: str) -> dict:
+@app.post("/api/simulations/invitations/{invite}")
+def redeem_simulation_invitation(invite: str) -> dict:
     """Redeem a short-lived invite and return a narrowly scoped LiveKit token."""
     from livekit import api
     from .dialer import AGENT_NAME
@@ -758,8 +758,8 @@ def redeem_call_invite(invite: str) -> dict:
     return {"call_id": call_id, "url": c.livekit_public_url or c.livekit_url, "token": token}
 
 
-@app.post("/api/try/phone")
-def try_phone(body: TryCall, me: Manager) -> dict:
+@app.post("/api/simulations/phone")
+def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
     """Ring a consented phone once. The same checks as a campaign apply."""
     from .dialer import dispatch_agent
     if not config().phone_ready:
