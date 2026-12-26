@@ -9,5 +9,6 @@
 **/tests/voice
 backend/data/*
 !backend/data/pronunciations.json
+!backend/data/sample_dues.csv
 *.pdf
 *.md
