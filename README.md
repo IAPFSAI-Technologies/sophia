@@ -140,7 +140,7 @@ cd backend
 .venv/bin/python -m uvicorn app.api:app --host 0.0.0.0 --port 8000
 ```
 
-Open **http://localhost:8000** in your browser and sign in with the demo credentials provided in `backend/data/demo-logins.txt`.
+Open **http://localhost:8000** in your browser. When the connected database has no administrator, the first-admin setup screen appears. Use the one-time setup token printed by the backend process, then create the administrator username and password in the screen.
 
 Choose **Test call**, select a sample owner, and enter a sample response to see how the application records the outcome.
 
@@ -175,11 +175,19 @@ Set the following values in the hosting provider's secret/environment settings. 
 | `AWS_REGION` | Storage region |
 | `NEON_STORAGE_BUCKET` | Bucket name; default `sophia-recordings` |
 | `DATA_KEY` | Application encryption key — back it up securely |
-| `BOOTSTRAP_ADMIN_USERNAME` | Initial administrator username |
-| `BOOTSTRAP_ADMIN_NAME` | Initial administrator display name |
-| `BOOTSTRAP_ADMIN_PASSWORD` | Initial administrator password |
+| `INITIAL_ADMIN_SETUP_TOKEN` | Temporary first-admin enrollment authorization only; remove after setup |
 
 Provision the bucket from the linked Neon project using the Neon CLI and the repository's `neon.ts` configuration. Confirm the bucket exists and that the credentials belong to the intended Neon project and branch before deploying.
+
+### First administrator setup
+
+No administrator username, display name or password is stored in Render environment variables. When the database has no administrator, Sophia exposes the first-run setup screen only if the operator has configured a temporary `INITIAL_ADMIN_SETUP_TOKEN` secret. Generate a high-entropy value with `openssl rand -hex 32`, set it as a temporary Render secret, enter it in the setup screen, and remove it from Render immediately after the first administrator is created. The database stores only its SHA-256 digest; the administrator password is stored as an Argon2 hash. The setup token is never printed to logs.
+
+### Application logging
+
+Sophia writes structured JSON logs to standard output for Render collection. Each request includes a generated/validated correlation ID, route template, HTTP method, status and duration. Authentication and initial-admin setup outcomes are recorded as security events. Request bodies, query strings, cookies, authorization headers, passwords, setup tokens, phone numbers, transcripts, recordings and exception messages are excluded. Logs use an allowlist of metadata fields and escape control characters.
+
+The `X-Request-ID` response header is returned to clients for support correlation. Do not paste secrets or citizen data into support requests.
 
 ### Render deployment
 

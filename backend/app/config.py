@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).parent.parent
@@ -11,9 +12,7 @@ class Config(BaseSettings):
 
     database_url: str = f"sqlite:///{ROOT / 'data' / 'demo.db'}"
     data_key: str = ""  # Fernet key: phones, transcripts and recordings are encrypted with it
-    bootstrap_admin_username: str = ""
-    bootstrap_admin_password: str = ""
-    bootstrap_admin_name: str = ""
+    initial_admin_setup_token: SecretStr | None = None  # temporary setup-only secret; never an administrator credential
     recordings_dir: Path = ROOT / "data" / "recordings"
     secure_cookies: bool = False  # true behind HTTPS
     corporation: str = "Bengaluru West City Corporation"

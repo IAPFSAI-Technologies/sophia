@@ -64,7 +64,7 @@ def test_everything_needs_sign_in(clean):
     c = TestClient(app)
     for route in app.routes:
         path = getattr(route, "path", "")
-        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health"):
+        if path.startswith("/api") and path not in ("/api/login", "/api/logout", "/api/health", "/api/setup/status", "/api/setup/admin"):
             method = next(iter(route.methods - {"HEAD"}))
             url = path.replace("{kind}", "pdf").replace("{action}", "start").replace("{campaign_id}", "1").replace("{item_id}", "1").replace("{user_id}", "1")
             assert c.request(method, url).status_code == 401, path
@@ -215,3 +215,91 @@ def test_language_model_over_http(people, monkeypatch):
     srv.shutdown()
     print(sources)
     assert seen and "5000" not in "".join(seen) and "9000000001" not in "".join(seen)
+
+
+def test_first_admin_is_created_through_database_setup(clean):
+    from app.db import Setting
+
+    token = "test-initial-admin-setup-token-with-32-bytes"
+    client = TestClient(app)
+    assert client.get("/api/setup/status").json() == {"setup_required": True, "setup_available": True}
+
+    response = client.post("/api/setup/admin", json={
+        "setup_token": token,
+        "username": "root.admin",
+        "name": "First Administrator",
+        "password": "a-strong-password-123",
+    })
+    assert response.status_code == 200
+    assert response.json()["role"] == "administrator"
+    assert client.get("/api/setup/status").json() == {"setup_required": False, "setup_available": False}
+    assert client.get("/api/me").status_code == 200
+    with session() as s:
+        user = s.scalar(select(User).where(User.username == "root.admin"))
+        assert user is not None and user.password_hash != "a-strong-password-123"
+        assert s.get(Setting, "initial_admin_setup_token") is None
+    assert client.post("/api/setup/admin", json={
+        "setup_token": token, "username": "second.admin",
+        "name": "Second Administrator", "password": "another-strong-password-123",
+    }).status_code == 409
+
+
+def test_first_admin_setup_rejects_invalid_token(clean):
+    client = TestClient(app)
+    response = client.post("/api/setup/admin", json={
+        "setup_token": "wrong-token-value-1234567890",
+        "username": "root.admin", "name": "Administrator",
+        "password": "a-strong-password-123",
+    })
+    assert response.status_code == 403
+    assert client.get("/api/setup/status").json() == {"setup_required": True, "setup_available": True}
+
+
+
+def test_first_admin_setup_is_available_when_database_only_has_staff_users(clean):
+    from app.db import User
+    from app.security import hash_password
+    client = TestClient(app)
+    with session() as s:
+        s.add(User(username="officer1", name="Officer", role="officer", wards=[], password_hash=hash_password(PASSWORD)))
+    assert client.get("/api/setup/status", headers={"X-Request-ID": "support-123"}).json() == {"setup_required": True, "setup_available": True}
+    assert client.get("/api/setup/status", headers={"X-Request-ID": "support-123"}).headers["x-request-id"] == "support-123"
+
+
+def test_structured_logs_allowlist_fields_and_escape_control_characters():
+    import json
+    import logging
+    from app.logging_config import JsonFormatter, request_id_var
+
+    token = request_id_var.set("request-123")
+    try:
+        record = logging.LogRecord("sophia", logging.INFO, __file__, 1, "authentication_failed", (), None)
+        record.event_fields = {
+            "reason": "invalid\ncredential",
+            "actor": "administrator",
+            "password": "must-never-appear",
+            "setup_token": "must-never-appear",
+            "phone": "+919999999999",
+        }
+        output = JsonFormatter().format(record)
+    finally:
+        request_id_var.reset(token)
+    parsed = json.loads(output)
+    assert parsed["request_id"] == "request-123"
+    assert parsed["reason"] == "invalid credential"
+    assert parsed["actor"] == "administrator"
+    assert "password" not in output and "setup_token" not in output and "9999999999" not in output
+
+
+
+def test_validation_errors_never_echo_setup_token_or_password(clean):
+    client = TestClient(app)
+    token = "sensitive-setup-token-that-must-not-echo"
+    password = "tiny"
+    response = client.post("/api/setup/admin", json={
+        "setup_token": token, "username": "root.admin",
+        "name": "Administrator", "password": password,
+    })
+    assert response.status_code == 422
+    assert token not in response.text
+    assert password not in response.text

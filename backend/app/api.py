@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
+import logging
 import time
 from collections import defaultdict
 from collections.abc import Iterator
@@ -11,7 +14,8 @@ from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
@@ -22,38 +26,97 @@ from .config import DEFAULT_SETTINGS, ROOT, config
 from .db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, Note, Setting, Target, User, Ward, WorkItem, audit, audit_intact, now, session, settings
 from .flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
 from .model import language_model
+from .logging_config import configure_logging, log_event, new_request_id, request_id_var
 from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign
 
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
 
+def ensure_initial_admin_token(s: Session) -> str | None:
+    if s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) != 0:
+        return None
+    configured = config().initial_admin_setup_token
+    if configured is None:
+        return None
+    token_digest = hashlib.sha256(configured.get_secret_value().encode()).hexdigest()
+    row = s.get(Setting, "initial_admin_setup_token")
+    if row is None:
+        s.add(Setting(key="initial_admin_setup_token", value=token_digest))
+        s.flush()
+    elif row.value != token_digest:
+        row.value = token_digest
+    return token_digest
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    configure_logging()
     with session() as s:
-        # Render Free has no shell/one-off jobs. Allow a one-time, secret-backed
-        # administrator bootstrap only when the user table is empty.
-        c = config()
-        bootstrap = (c.bootstrap_admin_username.strip().lower(), c.bootstrap_admin_password, c.bootstrap_admin_name.strip())
-        if any(bootstrap):
-            if not all(bootstrap) or len(bootstrap[1]) < 12:
-                raise RuntimeError("Set BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_NAME and a BOOTSTRAP_ADMIN_PASSWORD of at least 12 characters, or leave all three empty.")
-            if s.scalar(select(func.count()).select_from(User)) == 0:
-                username, password, name = bootstrap
-                s.add(User(username=username, name=name, role="administrator", wards=[], password_hash=hash_password(password)))
-                audit(s, "bootstrap", "user_added", f"user:{username}", role="administrator")
+        if ensure_initial_admin_token(s) is None and s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) == 0:
+            log_event("initial_admin_setup_unconfigured", level=logging.WARNING, action="initial_admin_setup", outcome="blocked", reason="temporary setup secret is not configured")
     yield
 
 
 app = FastAPI(title="Property tax calling agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    request_id = request_id_var.get()
+    safe_errors = []
+    for error in exc.errors():
+        location = [part if isinstance(part, (str, int)) else str(part) for part in error.get("loc", [])]
+        safe_errors.append({"loc": location, "msg": str(error.get("msg", "Invalid value"))[:160], "type": str(error.get("type", "value_error"))[:80]})
+    log_event("request_validation_failed", level=logging.WARNING, method=request.method,
+              route=getattr(request.scope.get("route"), "path", "/unmatched"),
+              status_code=422, reason="request validation failed")
+    return JSONResponse(status_code=422, content={"detail": safe_errors},
+                        headers={"X-Request-ID": request_id})
+
+
 @app.middleware("http")
 async def headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin"})
-    if request.url.path.startswith("/api"):
-        response.headers["Cache-Control"] = "no-store"
-    return response
+    request_id = new_request_id(request.headers.get("x-request-id"))
+    token = request_id_var.set(request_id)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+        response.headers.update({
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "same-origin",
+            "X-Request-ID": request_id,
+        })
+        if request.url.path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        route = getattr(request.scope.get("route"), "path", "/unmatched")
+        log_event(
+            "http_request",
+            level=logging.WARNING if response.status_code >= 400 else logging.INFO,
+            method=request.method,
+            route=route,
+            status_code=response.status_code,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+        return response
+    except Exception as exc:
+        route = getattr(request.scope.get("route"), "path", "/unmatched")
+        log_event(
+            "http_request_failed",
+            level=logging.ERROR,
+            method=request.method,
+            route=route,
+            status_code=500,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+            error_type=type(exc).__name__,
+        )
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error", "request_id": request_id},
+            headers={"X-Request-ID": request_id},
+        )
+    finally:
+        request_id_var.reset(token)
 
 
 def db() -> Iterator[Session]:
@@ -128,6 +191,46 @@ class Login(BaseModel):
     password: str = Field(max_length=200)
 
 
+class InitialAdmin(BaseModel):
+    setup_token: str = Field(min_length=20, max_length=200)
+    username: str = Field(min_length=3, max_length=60, pattern=r"^[a-zA-Z0-9_.-]+$")
+    name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=12, max_length=200)
+
+
+@app.get("/api/setup/status")
+def setup_status(s: DB) -> dict:
+    required = s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) == 0
+    available = ensure_initial_admin_token(s) is not None if required else False
+    return {"setup_required": required, "setup_available": available}
+
+
+@app.post("/api/setup/admin")
+def create_initial_admin(body: InitialAdmin, request: Request, response: Response, s: DB) -> dict:
+    # Serialize first-admin claims across workers before checking the empty table.
+    if s.get_bind().dialect.name == "postgresql":
+        s.execute(text("SELECT pg_advisory_xact_lock(7018)"))
+    if s.scalar(select(func.count()).select_from(User).where(User.role == "administrator")) != 0:
+        raise HTTPException(409, "Administrator setup has already been completed. Please sign in.")
+    row = s.get(Setting, "initial_admin_setup_token")
+    configured = config().initial_admin_setup_token
+    supplied_digest = hashlib.sha256(body.setup_token.encode()).hexdigest()
+    if configured is None or row is None or not hmac.compare_digest(row.value, supplied_digest):
+        log_event("initial_admin_setup_rejected", level=logging.WARNING, action="initial_admin_setup", outcome="denied", reason="invalid setup authorization")
+        raise HTTPException(403, "The one-time setup token is invalid or setup authorization is not configured.")
+    username = body.username.strip().lower()
+    if s.scalar(select(User.id).where(User.username == username)):
+        raise HTTPException(409, "That username is already in use.")
+    user = User(username=username, name=body.name.strip(), role="administrator", wards=[], password_hash=hash_password(body.password))
+    s.add(user)
+    s.flush()
+    s.delete(row)
+    audit(s, username, "initial_admin_created", f"user:{username}", role="administrator")
+    log_event("initial_admin_created", action="initial_admin_setup", actor="administrator", outcome="success")
+    response.set_cookie(COOKIE, sign("session", {"id": user.id}), max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=config().secure_cookies)
+    return me_json(user, s)
+
+
 @app.post("/api/login")
 def login(body: Login, request: Request, response: Response, s: DB) -> dict:
     name = body.username.strip().lower()
@@ -138,10 +241,12 @@ def login(body: Login, request: Request, response: Response, s: DB) -> dict:
     user = s.scalar(select(User).where(User.username == name, User.active))
     if not check_password(user.password_hash if user else None, body.password) or user is None:
         _failures[key].append(time.time())
+        log_event("authentication_failed", level=logging.WARNING, action="login", outcome="denied", reason="invalid credentials")
         raise HTTPException(401, "Username or password is not right")
     _failures.pop(key, None)
     response.set_cookie(COOKIE, sign("session", {"id": user.id}), max_age=SESSION_SECONDS, httponly=True, samesite="strict", secure=config().secure_cookies)
     audit(s, user.username, "signed_in")
+    log_event("authentication_succeeded", action="login", actor=user.role, outcome="success")
     return me_json(user, s)
 
 
