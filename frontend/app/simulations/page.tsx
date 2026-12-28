@@ -66,7 +66,7 @@ export default function CallSimulatorPage() {
       await next.connect(r.url, r.token);
       if ([...next.remoteParticipants.values()].some((participant) => participant.identity !== "owner")) resolveAgent();
       await agentJoined;
-      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
+      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       setLive({ id: r.call_id, kind: "voice", status: "Sophia is connected. She will greet first; reply as the property owner." });
     } catch (error) {
       await next.disconnect();

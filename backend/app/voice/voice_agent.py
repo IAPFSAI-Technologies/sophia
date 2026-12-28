@@ -69,7 +69,7 @@ def ears_and_voice(language: str, names: list[str]) -> dict:
     code, voice = VOICE[language]
     return {
         "stt": sarvam.STTRealtime(model=c.stt_model, language="auto", stream_type="fast", sample_rate=16000, api_key=c.sarvam_api_key, keyterms=names[:50],
-                                  vad_min_silence_ms=300, vad_min_speech_ms=100),
+                                  vad_min_silence_ms=500, vad_min_speech_ms=200),
         "tts": sarvam.TTS(model=c.tts_model, target_language_code=code, speaker=getattr(c, voice), pace=c.speech_pace, speech_sample_rate=24000,
                           output_audio_codec="linear16", min_buffer_size=30, api_key=c.sarvam_api_key),
     }
@@ -86,6 +86,8 @@ class PhoneAgent(Agent):
         self._stt_language: str | None = None
         self._turn_ended: float | None = None
         self._overlap_at = 0.0
+        self._last_agent_text = ""
+        self._agent_spoke_at = 0.0
         self._silence: asyncio.TimerHandle | None = None
 
     async def on_enter(self) -> None:
@@ -96,9 +98,23 @@ class PhoneAgent(Agent):
         s.on("conversation_item_added", self._on_item)
         await self._speak(self.brain.opening())
 
+    def _is_self_echo(self, text: str) -> bool:
+        """Drop phone speakerphone echo of Sophia's own words."""
+        if not self._last_agent_text:
+            return False
+        if self.session.agent_state != "speaking" and (time.monotonic() - self._agent_spoke_at) > 2.0:
+            return False
+        norm = lambda s: re.sub(r"[^a-z0-9\u0900-\u097F\u0C80-\u0CFF]+", " ", s.lower()).strip()
+        heard = norm(text)
+        spoken = norm(self._last_agent_text)
+        return bool(heard) and len(heard) >= 4 and heard in spoken
+
     async def on_user_turn_completed(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> None:
         text = (new_message.text_content or "").strip()
         if text and not self.brain.flow.ended:
+            if self._is_self_echo(text):
+                log.info("ignored self-echo fragment (chars=%d)", len(text))
+                raise StopResponse
             self._turn_ended = new_message.metrics.get("stopped_speaking_at") or time.time()
             self.turns.append({"who": "owner", "text": text, "at": now()})
             if len(self.turns) <= 3 and is_voicemail(text):
@@ -165,6 +181,8 @@ class PhoneAgent(Agent):
     def _on_item(self, ev) -> None:
         item = ev.item
         if getattr(item, "role", None) == "assistant" and (text := item.text_content):  # only what was actually spoken
+            self._last_agent_text = text
+            self._agent_spoke_at = time.monotonic()
             self.turns.append({"who": "agent", "text": text, "at": datetime.fromtimestamp(item.created_at, UTC), "gap_ms": self.__dict__.pop("_gap", None)})
             # Keep brain.history synced with what was actually played out (truncated on interruption).
             if self.brain.history and self.brain.history[-1][0] == "assistant":
@@ -190,10 +208,10 @@ def conversation(vad) -> AgentSession:
         vad=vad,
         turn_handling={
             "turn_detection": "vad",
-            # Snappy turn-taking closer to human pauses, without cutting off mid-sentence.
-            "endpointing": {"mode": "dynamic", "min_delay": 0.25, "max_delay": 1.1},
-            # Two words to take the floor, so "haudu" or "hmm" does not stop the agent. "stop"/"beda" is handled in PhoneAgent.
-            "interruption": {"mode": "vad", "min_duration": 0.4, "min_words": 2, "resume_false_interruption": True, "false_interruption_timeout": 1.2},
+            # Balanced turn-taking so phone speaker echo does not cut the agent off mid-sentence.
+            "endpointing": {"mode": "dynamic", "min_delay": 0.45, "max_delay": 1.5},
+            # Require a real spoken phrase (or "stop"/"beda") to barge in, avoiding speakerphone echo loops.
+            "interruption": {"mode": "vad", "min_duration": 0.6, "min_words": 3, "resume_false_interruption": True, "false_interruption_timeout": 1.2},
             "preemptive_generation": {"enabled": False},  # a turn saves outcomes, so it must never run on a guess
         },
         user_away_timeout=None,
@@ -205,7 +223,7 @@ server = AgentServer()
 
 def prewarm(proc: JobProcess) -> None:
     import psycopg  # noqa: F401  # avoid blocking the event loop on first call
-    proc.userdata["vad"] = silero.VAD.load(min_silence_duration=0.35, activation_threshold=0.5)
+    proc.userdata["vad"] = silero.VAD.load(min_silence_duration=0.45, activation_threshold=0.65)
 
 
 server.setup_fnc = prewarm

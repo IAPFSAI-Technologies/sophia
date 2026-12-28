@@ -49,7 +49,7 @@ export default function JoinCall() {
       next.on(RoomEvent.Disconnected, () => { setConnected(false); setStatus("Call ended."); });
       setStatus("Connecting to Sophia…");
       await next.connect(data.url, data.token);
-      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
+      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
       setConnected(true);
       setStatus("Connected to the call room. Waiting for Sophia to join…");
       heardAgentAudio.current = false;
