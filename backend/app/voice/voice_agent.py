@@ -129,13 +129,19 @@ class PhoneAgent(Agent):
     async def _speak(self, text: str) -> None:
         if not text:
             return
-        handle = None
-        for language, piece in script_changes(text, self.brain.flow.language):
-            if handle:  # change voice only after the previous piece has been sent
-                await handle.wait_for_playout()
-            code, voice = VOICE[language]
-            self.tts.update_options(target_language_code=code, speaker=getattr(config(), voice))  # type: ignore[union-attr]
-            handle = self.session.say(piece, allow_interruptions=not self.brain.flow.ended)
+        # Speak the whole reply in one continuous voice session so it never cuts
+        # or stalls switching between Kannada/English/Hindi voices mid-sentence.
+        lang = self.brain.flow.language
+        if re.search(r"[\u0C80-\u0CFF]", text) and not re.search(r"[\u0900-\u097F]", text):
+            lang = "kn"
+        elif re.search(r"[\u0900-\u097F]", text) and not re.search(r"[\u0C80-\u0CFF]", text):
+            lang = "hi"
+        elif not re.search(r"[\u0900-\u097F\u0C80-\u0CFF]", text):
+            lang = "en"
+        code, voice = VOICE[lang]
+        self.tts.update_options(target_language_code=code, speaker=getattr(config(), voice))  # type: ignore[union-attr]
+        # Let short scripted replies finish cleanly without speakerphone echo cutting them off mid-sentence.
+        handle = self.session.say(text, allow_interruptions=False)
         if self.brain.flow.ended and handle:
             asyncio.ensure_future(self._finish_after(handle))
 
