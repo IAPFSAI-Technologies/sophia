@@ -1,0 +1,19 @@
+{
+  email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+  encode zstd gzip
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    -Server
+  }
+  reverse_proxy 127.0.0.1:8000
+}
+
+voice.{$DOMAIN} {
+  encode zstd gzip
+  reverse_proxy 127.0.0.1:7880
+}
