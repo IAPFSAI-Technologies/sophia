@@ -4,7 +4,7 @@ x-app: &app
   image: sophia-app:latest
   restart: unless-stopped
   network_mode: host
-  env_file: backend/.env
+  env_file:\n    - .env\n    - backend/.env
   environment: &env
     DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env}@127.0.0.1:5432/tax
     LIVEKIT_URL: ws://127.0.0.1:7880
@@ -12,7 +12,7 @@ x-app: &app
     LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in backend/.env}
     LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in backend/.env}
     SECURE_COOKIES: "true"
-    AWS_REGION: ${AWS_REGION:-ap-south-1}
+    AWS_REGION: ${AWS_REGION:-ap-south-1}\n    AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
   volumes:
     - recordings:/srv/backend/data/recordings
   depends_on:
