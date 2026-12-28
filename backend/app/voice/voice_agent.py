@@ -71,7 +71,7 @@ def ears_and_voice(language: str, names: list[str]) -> dict:
         "stt": sarvam.STTRealtime(model=c.stt_model, language="auto", stream_type="fast", sample_rate=16000, api_key=c.sarvam_api_key, keyterms=names[:50],
                                   vad_min_silence_ms=300, vad_min_speech_ms=100),
         "tts": sarvam.TTS(model=c.tts_model, target_language_code=code, speaker=getattr(c, voice), pace=c.speech_pace, speech_sample_rate=24000,
-                          output_audio_codec="linear16", min_buffer_size=20, api_key=c.sarvam_api_key),
+                          output_audio_codec="linear16", min_buffer_size=30, api_key=c.sarvam_api_key),
     }
 
 
