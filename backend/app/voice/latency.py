@@ -11,7 +11,9 @@ import sys
 import time
 
 log = logging.getLogger("voice.latency")
-TAG = "turn_timing"
+TAG, CALL_TAG = "turn_timing", "call_turns"
+# Told by what followed, so premature and missed are estimates; a person must listen to be sure.
+COUNTS = ("owner_turns", "pauses", "false_interruptions", "missed_interruptions", "premature_replies", "resumed_before_reply", "stt_failures")
 
 # name: (from, to)
 SPANS = {
@@ -30,6 +32,7 @@ class TurnClock:
 
     def __init__(self, turn_id: str, call_id: str = "") -> None:
         self.turn_id, self.call_id, self.at, self.source = turn_id, call_id, {}, ""
+        self.facts: dict[str, str | int] = {}  # language of the answer, and what Smart Turn did
         self._logged = False
 
     def mark(self, event: str, at: float | None = None) -> None:
@@ -44,7 +47,20 @@ class TurnClock:
             return
         self._logged = True
         self.mark("turn_completed_at")
-        log.info("%s %s", TAG, json.dumps({"call": self.call_id, "turn": self.turn_id, "source": self.source, "interrupted": interrupted, **self.spans(), "at": {k: round(v, 3) for k, v in self.at.items()}}))
+        log.info("%s %s", TAG, json.dumps({"call": self.call_id, "turn": self.turn_id, "source": self.source, "interrupted": interrupted, **self.facts, **self.spans(), "at": {k: round(v, 3) for k, v in self.at.items()}}))
+
+
+class CallCounts:
+    """How the turn-taking went in one call, logged once at its end. Counts only."""
+
+    def __init__(self, call_id: str = "") -> None:
+        self.call_id, self.n = call_id, dict.fromkeys(COUNTS, 0)
+
+    def add(self, name: str) -> None:
+        self.n[name] += 1
+
+    def finish(self) -> None:
+        log.info("%s %s", CALL_TAG, json.dumps({"call": self.call_id, **self.n}))
 
 
 def percentile(values: list[int], p: float) -> int:
@@ -52,24 +68,42 @@ def percentile(values: list[int], p: float) -> int:
     return values[min(len(values) - 1, round(p * (len(values) - 1)))]
 
 
+def _table(turns: list[dict]) -> list[str]:
+    rows = [f"{'':22}{'count':>6}{'p50':>8}{'p95':>8}{'max':>8}"]
+    for name in [*SPANS, "smart_turn_ms"]:
+        if v := [t[name] for t in turns if name in t]:
+            rows.append(f"{name:22}{len(v):>6}{percentile(v, .5):>8}{percentile(v, .95):>8}{max(v):>8}")
+    return rows
+
+
+def _rate(name: str, part: int, whole: int, of: str) -> str:
+    return f"{name:22}{f'{part / whole:.1%}' if whole else 'n/a':>8}  ({part} of {whole} {of})"
+
+
 def report(lines) -> str:
-    found: dict[str, list[int]] = {name: [] for name in SPANS}
-    turns = 0
+    turns, calls = [], []
     for line in lines:
         # The worker's own JSON logs escape the quotes inside a message.
-        match = re.search(TAG + r" (\{.*\})", line.replace('\\"', '"'))
+        match = re.search(rf"({TAG}|{CALL_TAG}) (\{{.*\}})", line.replace('\\"', '"'))
         if not match:
             continue
         try:
-            data, _ = json.JSONDecoder().raw_decode(match[1])
+            data, _ = json.JSONDecoder().raw_decode(match[2])
         except json.JSONDecodeError:
             continue
-        turns += 1
-        for name in SPANS:
-            if name in data:
-                found[name].append(data[name])
-    rows = [f"{turns} turns", f"{'':22}{'count':>6}{'p50':>8}{'p95':>8}{'max':>8}"]
-    rows += [f"{name:22}{len(v):>6}{percentile(v, .5):>8}{percentile(v, .95):>8}{max(v):>8}" for name, v in found.items() if v]
+        (turns if match[1] == TAG else calls).append(data)
+    rows = [f"{len(turns)} turns", *_table(turns)]
+    for lang in sorted({t["lang"] for t in turns if "lang" in t}):
+        rows += ["", f"language {lang}", *_table([t for t in turns if t.get("lang") == lang])]
+    asked = [t for t in turns if t.get("smart_turn") in ("finished", "unfinished", "fallback")]
+    n = {name: sum(c.get(name, 0) for c in calls) for name in COUNTS}
+    rows += ["", f"{len(calls)} calls",
+             _rate("false interruptions", n["false_interruptions"], n["pauses"], "pauses"),
+             _rate("missed interruptions", n["missed_interruptions"], n["pauses"] - n["false_interruptions"] + n["missed_interruptions"], "real interruptions"),
+             _rate("premature replies", n["premature_replies"] + n["resumed_before_reply"], n["owner_turns"], "owner turns"),
+             _rate("  of these heard", n["premature_replies"], n["owner_turns"], "owner turns"),
+             _rate("speech service lost", n["stt_failures"], n["owner_turns"], "owner turns"),
+             _rate("smart turn fallback", sum(t["smart_turn"] == "fallback" for t in asked), len(asked), "times asked")]
     return "\n".join(rows)
 
 

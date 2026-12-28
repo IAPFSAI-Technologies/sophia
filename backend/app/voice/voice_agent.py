@@ -17,14 +17,14 @@ import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
 
 import numpy as np
 from livekit import api, rtc
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, StopResponse, cli, llm, room_io, stt as speech
+from livekit.agents import APIConnectionError, Agent, AgentServer, AgentSession, JobContext, JobProcess, StopResponse, cli, llm, room_io, stt as speech
 from livekit.agents.voice import SpeechHandle
 from livekit.plugins import sarvam, silero
 
@@ -37,15 +37,20 @@ from app.conversation.model import language_model
 from app.core.storage import configured as storage_configured, put_recording
 from app.core.security import encrypt_bytes
 from app.services.service import facts_for, finish_call
-from app.conversation.understand import detect_language, is_nod, is_unfinished, is_voicemail, understand
+from app.conversation.understand import detect_language, is_nod, is_unfinished, is_voicemail, spoken_language, understand
 from app.voice.echo import EchoCanceller
-from app.voice.latency import TurnClock
+from app.voice.latency import CallCounts, TurnClock
 from app.voice.smart_turn import LANGUAGES as SMART_TURN_LANGUAGES, RATE, SmartTurn
 
 log = logging.getLogger("voice")
 VOICE = {"kn": ("kn-IN", "voice_kn"), "hi": ("hi-IN", "voice_hi"), "en": ("en-IN", "voice_en")}
+TURN_GAP_SECONDS = 4.0  # no turn has a silence this long: it is answered well before
 SILENCE_SECONDS = 10.0  # time to think about a question before we ask "are you there?"
+PREMATURE_SECONDS = 1.0  # the owner speaking over the first second of an answer was most likely not finished
 LATE_ANSWER_SECONDS = 1.5  # a "yes" over the last words of our question still counts
+SMART_TURN_TIMEOUT = 0.5
+ACT_ANYWAY_SECONDS = 6.0  # in a place that is never quiet, a decision waits no longer than this
+LANGUAGE_SURE = 0.6  # below this the recogniser is only guessing the language
 ECHO_TAIL_SECONDS = 1.5  # how long after we stop our own words may still come back as a transcript
 # SIP response -> call status. Providers differ: check these with yours on test calls.
 SIP_STATUS = {486: "busy", 600: "busy", 603: "busy", 480: "switched_off", 404: "invalid_number", 484: "invalid_number", 604: "invalid_number", 408: "no_answer", 487: "no_answer"}
@@ -98,6 +103,7 @@ class Reply:
     handle: SpeechHandle | None = None
     said: str = ""  # handed to speech synthesis so far; what was heard is saved separately
     audible: bool = False
+    began: float = field(default_factory=time.monotonic)
 
     @property
     def active(self) -> bool:
@@ -125,6 +131,7 @@ class PhoneAgent(Agent):
     def __init__(self, brain: Brain, stt, tts, *, call_id: str = "", echo: EchoCanceller | None = None, tell=lambda interrupted: None) -> None:
         super().__init__(instructions="", stt=stt, tts=tts)
         self.brain = brain
+        brain.before_acting = self._owner_is_quiet
         self.call_id = call_id
         self.turns: list[dict] = []
         self.done = asyncio.Event()
@@ -134,8 +141,11 @@ class PhoneAgent(Agent):
         self._next = self._clock()  # times of the owner turn being heard now
         self._reply: Reply | None = None
         self._reply_ended = 0.0
+        self._owner_stopped = 0.0
         self._voice: tuple | None = None
         self._stt_language: str | None = None
+        self._language_sure = False
+        self.counts = CallCounts(call_id)
         self._nod: tuple[str, float] | None = None  # "haudu" said over the agent, and when
         self._overlap_at: float | None = None
         self._finals: set[tuple] = set()
@@ -161,17 +171,33 @@ class PhoneAgent(Agent):
     def stt_language(self) -> str | None:
         return self._stt_language
 
+    def tone_language(self, said: str) -> str | None:
+        """The language of these words, or None when it is not sure enough to judge the tone by."""
+        return spoken_language(said, self._stt_language if self._language_sure else None)
+
     def turn_sound(self) -> np.ndarray | None:
         return self._sound.turn()
+
+    def turn_judged(self, how: str, ms: int | None = None) -> None:
+        """What Smart Turn made of the turn being heard. The last judgement of a turn is the one that counts."""
+        self._next.facts["smart_turn"] = how
+        self._next.facts.pop("smart_turn_ms", None)
+        if ms is not None:
+            self._next.facts["smart_turn_ms"] = ms
 
     # --- hearing ----------------------------------------------------------------
     async def stt_node(self, audio, model_settings):
         """Every transcript passes here before it can stop the agent or become a turn."""
+        line_open = True
+        self._finals.clear()  # a new connection may number its transcripts from 0 again
+
         async def timed():
+            nonlocal line_open
             async for frame in audio:
                 self._next.mark("audio_input_started_at")
                 self._sound.add(frame)
                 yield frame
+            line_open = False
 
         async for ev in Agent.default.stt_node(self, timed(), model_settings):
             if isinstance(ev, speech.SpeechEvent) and ev.alternatives and ev.alternatives[0].text.strip():
@@ -182,6 +208,11 @@ class PhoneAgent(Agent):
                         continue
                     self._next.at["final_transcript_at"] = time.time()
             yield ev
+        if line_open:
+            # The service closed the connection without an error. The session would take that for the
+            # end of the call and never listen again; as an error, it connects anew.
+            self.counts.add("stt_failures")
+            raise APIConnectionError("speech recognition ended while the call goes on")
 
     def _is_new_speech(self, ev: speech.SpeechEvent) -> bool:
         heard, now_ = ev.alternatives[0], time.monotonic()
@@ -200,12 +231,18 @@ class PhoneAgent(Agent):
             # Echo cancellation is done on the audio (browser, or echo.py for phones). This only
             # catches words that still leak through it.
             log.info("dropped our own words heard back (chars=%d)", len(text))
+            self._sound.forget()
             return False
         if heard.language:
             self._stt_language = str(heard.language)
+            sure = (heard.metadata or {}).get("language_confidence")
+            self._language_sure = sure is None or sure >= LANGUAGE_SURE
         if talking and is_nod(text):
             self._nod = (text, now_)
+            self._sound.forget()
             return False
+        if talking and self.session.agent_state == "speaking":
+            self.counts.add("missed_interruptions")  # words came and we had not even paused
         return True
 
     async def on_user_turn_completed(self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage) -> None:
@@ -227,6 +264,7 @@ class PhoneAgent(Agent):
             text = f"{last.owner_text} {text}"
             if self.turns and self.turns[-1]["who"] == "owner":
                 self.turns.pop()
+            self.counts.add("resumed_before_reply")
         elif flow.ended:
             wants = understand(text, "wrap_up", flow.facts.today)
             if wants and wants.action == "end_call" or not flow.reopen():
@@ -247,8 +285,21 @@ class PhoneAgent(Agent):
         brain.mark = clock.mark
         answer = brain.begin(text, self._stt_language)
         clock.source = brain.last_source
+        clock.facts["lang"] = flow.language
+        self.counts.add("owner_turns")
         log.info("owner turn %s: answered by %s (stage=%s lang=%s stt_lang=%s chars=%d)", clock.turn_id, brain.last_source, flow.stage, flow.language, self._stt_language, len(text))
         self._speak(answer, clock=clock, owner_text=text, point=point)
+
+    async def _owner_is_quiet(self) -> None:
+        """The model decided something while the owner had gone on talking: it may be about to become outdated.
+
+        Wait until they stop. Their words then replace this answer before it acts; a mere noise lets it act.
+        """
+        reply, until = self._reply, time.monotonic() + ACT_ANYWAY_SECONDS
+        while reply and time.monotonic() < until and (
+                self.session.user_state == "speaking"
+                or self._owner_stopped > reply.began and time.monotonic() - self._owner_stopped < config().resume_after):
+            await asyncio.sleep(0.05)
 
     # --- speaking ---------------------------------------------------------------
     def _speak(self, text: str | None, **turn) -> None:
@@ -333,6 +384,10 @@ class PhoneAgent(Agent):
                 self._tell(False)
         elif ev.old_state == "speaking" and self._overlap_at:
             reply.clock.at.update(interruption_detected_at=self._overlap_at, audio_cancelled_at=time.time())
+            self.counts.add("pauses")
+            started = reply.clock.at.get("first_audio_published_at")
+            if reply.point and started and self._overlap_at - started < PREMATURE_SECONDS:
+                self.counts.add("premature_replies")
             self._overlap_at = None
             self._told = True
             self._tell(True)
@@ -345,6 +400,7 @@ class PhoneAgent(Agent):
             self._overlap_at = time.time() if self.session.agent_state == "speaking" else None
         else:
             self._sound.speech_stopped()
+            self._owner_stopped = time.monotonic()
             self._overlap_at = None
             if self.brain.flow.ended and not (self._reply and self._reply.active):
                 self._after(1.0, self._hang_up)
@@ -353,6 +409,8 @@ class PhoneAgent(Agent):
 
     def _on_false_interruption(self, ev) -> None:
         self._next = self._clock()
+        self._sound.forget()
+        self.counts.add("false_interruptions")
         if self._nod:
             self._nod = (self._nod[0], time.monotonic())  # we were silent meanwhile, so count from here
 
@@ -390,10 +448,13 @@ class OwnerSound:
     def __init__(self) -> None:
         self._frames: deque[np.ndarray] = deque()
         self._kept = self._turn = self._quiet = 0  # samples kept, since the turn began, and since the last speech
-        self._speaking = False
+        self._speaking = self._wrong_format = False
 
     def add(self, frame: rtc.AudioFrame) -> None:
-        if frame.sample_rate != RATE:
+        if frame.sample_rate != RATE or frame.num_channels != 1:
+            if not self._wrong_format:
+                self._wrong_format = True
+                log.warning("the line sounds in %d Hz with %d channels, not 16000 Hz mono: judging turns by words alone", frame.sample_rate, frame.num_channels)
             return
         self._frames.append(np.frombuffer(frame.data, dtype=np.int16).copy())
         self._kept += len(self._frames[-1])
@@ -408,12 +469,21 @@ class OwnerSound:
         self._quiet = int(config().vad_min_silence * RATE)  # the detector takes this long to be sure
 
     def speech_started(self) -> None:
+        if self._quiet > TURN_GAP_SECONDS * RATE:
+            self.end_turn()  # a noise that never became words
         self._quiet = 0
         if not self._speaking:
             self._speaking, self._turn = True, int(0.7 * RATE)  # the detector notices speech a little late
 
     def end_turn(self) -> None:
         self._speaking, self._turn, self._quiet = False, 0, 0
+
+    def forget(self) -> None:
+        """What was heard so far is no turn (a nod, a noise, our echo). Somebody still speaking starts afresh."""
+        if self._quiet:
+            self.end_turn()
+        else:
+            self._turn = 0
 
     def turn(self) -> np.ndarray | None:
         """None when there is too little to judge by."""
@@ -444,21 +514,30 @@ class TurnEnd:
     async def predict_end_of_turn(self, chat_ctx: llm.ChatContext, *, timeout: float | None = None) -> float:
         said = next((m.text_content for m in reversed(chat_ctx.messages()) if m.role == "user"), "") or ""
         if is_unfinished(said):
+            if self._agent:
+                self._agent.turn_judged("words")
             return 0.1
-        return 0.9 if await self._sounds_finished() else 0.1
+        return 0.9 if await self._sounds_finished(said) else 0.1
 
-    async def _sounds_finished(self) -> bool:
-        if not self._agent or not self._ear or (self._agent.stt_language or "").split("-")[0] not in SMART_TURN_LANGUAGES:
+    async def _sounds_finished(self, said: str) -> bool:
+        agent = self._agent
+        if not agent or not self._ear:
             return True
-        if (sound := self._agent.turn_sound()) is None:
+        # Of the whole turn, so Kannada anywhere in it is enough to leave the tone alone.
+        if agent.tone_language(said) not in SMART_TURN_LANGUAGES or (sound := agent.turn_sound()) is None:
+            agent.turn_judged("skipped")
             return True
+        began = time.perf_counter()
         try:
-            sure = await asyncio.wait_for(asyncio.to_thread(self._ear.finished, sound), 0.5)
+            sure = await asyncio.wait_for(asyncio.to_thread(self._ear.finished, sound), SMART_TURN_TIMEOUT)
         except Exception as exc:  # the words alone still decide, so the call goes on
-            log.warning("smart turn did not answer: %s", type(exc).__name__)
+            agent.turn_judged("fallback", round((time.perf_counter() - began) * 1000))
+            log.warning("smart turn did not answer: call=%s %s", agent.call_id, type(exc).__name__)
             return True
-        log.info("smart turn: finished=%.2f after %.1fs of speech", sure, len(sound) / RATE)
-        return sure >= config().smart_turn_threshold
+        finished, ms = sure >= config().smart_turn_threshold, round((time.perf_counter() - began) * 1000)
+        agent.turn_judged("finished" if finished else "unfinished", ms)
+        log.info("smart turn: call=%s finished=%.2f after %.1fs of speech, took %d ms", agent.call_id, sure, len(sound) / RATE, ms)
+        return finished
 
 
 def conversation(vad, channel: str = "browser", agent: PhoneAgent | None = None, ear: SmartTurn | None = None) -> AgentSession:
@@ -587,7 +666,16 @@ async def entrypoint(ctx: JobContext) -> None:
     voice = conversation(ctx.proc.userdata["vad"], channel, agent, ctx.proc.userdata["ear"])
     watch_line(ctx.room, agent, 0 if phone else config().reconnect_grace)
     voice.on("close", lambda _ev: agent.done.set())
-    voice.on("error", lambda ev: log.error("speech service error: %s", type(getattr(ev.error, "error", ev.error)).__name__))
+
+    def failed(ev) -> None:
+        kind = getattr(ev.error, "type", "")
+        if kind == "stt_error":
+            agent.counts.add("stt_failures")
+        log.error("speech service error: call=%s %s %s", call_id, kind, type(getattr(ev.error, "error", ev.error)).__name__)
+    voice.on("error", failed)
+    c = config()
+    log.info("listening: call=%s model=%s language=auto stream=fast silence_ms=%d min_speech_ms=%d endpoint=%.1f-%.1fs smart_turn=%s", call_id, c.stt_model,
+             c.stt_min_silence_ms, c.stt_min_speech_ms, c.endpoint_min_delay, c.endpoint_max_delay, ctx.proc.userdata["ear"] is not None)
     broke = False
     try:
         await voice.start(agent, room=ctx.room, room_options=room_io.RoomOptions(
@@ -604,6 +692,7 @@ async def entrypoint(ctx: JobContext) -> None:
     finally:
         ended = now()
         await voice.aclose()
+        agent.counts.finish()
         recording = _store_recording(ctx, call_id)
         result = brain.flow.finish()
         if broke and not brain.flow.owner_spoke:

@@ -65,7 +65,7 @@ class Ears(stt.STT):
 
     def __init__(self, line):
         super().__init__(capabilities=stt.STTCapabilities(streaming=True, interim_results=True))
-        self.line, self.twice = line, False
+        self.line, self.twice, self.tag = line, False, None
 
     async def _recognize_impl(self, *a, **k):
         raise NotImplementedError
@@ -95,7 +95,7 @@ class EarStream(stt.RecognizeStream):
                     loud = quiet = 0.0
 
     def _send(self, kind, words, number):
-        self._event_ch.send_nowait(stt.SpeechEvent(type=kind, request_id="r", alternatives=[stt.SpeechData(language="en-IN" if words.isascii() else "kn-IN", text=words, metadata={"utterance_idx": number})]))
+        self._event_ch.send_nowait(stt.SpeechEvent(type=kind, request_id="r", alternatives=[stt.SpeechData(language=self._stt.tag or ("en-IN" if words.isascii() else "kn-IN"), text=words, metadata={"utterance_idx": number})]))
 
 
 class Voice(tts.TTS):
@@ -222,12 +222,12 @@ class ModelStream:
 
 
 class Rig:
-    def __init__(self, model=None, channel="browser", ear=None):
-        self.model, self.channel, self.ear = model, channel, ear
+    def __init__(self, model=None, channel="browser", ear=None, stt=None):
+        self.model, self.channel, self.ear, self.stt = model, channel, ear, stt
 
     async def __aenter__(self):
         self.line, self.voice, self.speaker = Line(), Voice(), Speaker()
-        self.agent = PhoneAgent(Brain(CallFlow(FACTS), self.model), Ears(self.line), self.voice)
+        self.agent = PhoneAgent(Brain(CallFlow(FACTS), self.model), self.stt or Ears(self.line), self.voice)
         self.session = conversation(silero.VAD.load(min_silence_duration=0.35), self.channel, self.agent, self.ear)
         sync = TranscriptSynchronizer(next_in_chain_audio=self.speaker, next_in_chain_text=Text())
         self.session.input.audio, self.session.output.audio, self.session.output.transcription = self.line, sync.audio_output, sync.text_output
@@ -443,7 +443,7 @@ async def test_nothing_is_said_after_a_question():
         assert r.said("agent")[-1] == "I understand you. Would a day this month suit you?"
 
 
-@pytest.mark.parametrize("words,unfinished", [("lekin.", True), ("मैं कल दूंगा लेकिन।", True), ("ನಾನು", True), ("hmm", True), ("because.", True), ("I have paid.", False), ("मैंने भर दिया है।", False), ("ಹೌದು", False), ("no thanks", False)])
+@pytest.mark.parametrize("words,unfinished", [("lekin.", True), ("मैं कल दूंगा लेकिन।", True), ("ನಾನು", True), ("hmm", True), ("because.", True), ("I have paid.", False), ("मैंने भर दिया है।", False), ("ಹೌದು", False), ("no thanks", False), ("ಸೋಮವಾರ", False), ("ನಾಳೆ", False), ("सोमवार को", False), ("कल", False), ("on Monday", False)])
 def test_words_that_stop_in_the_middle(words, unfinished):
     assert is_unfinished(words) is unfinished
 
@@ -566,3 +566,161 @@ def test_language_detection_prefers_recognizer_for_transliterated_speech():
 def test_language_detection_uses_native_scripts_before_recognizer():
     assert detect_language("मैं कल भुगतान करूँगा", "kn", "en-IN") == "hi"
     assert detect_language("ನಾನು ನಾಳೆ ಪಾವತಿಸುತ್ತೇನೆ", "hi", "en-IN") == "kn"
+
+
+@pytest.mark.parametrize("words", ["मैं अगले", "मैं अगले।", "ನಾನು ಮುಂದಿನ", "ನಾನು ಮುಂದಿನ.", "naanu mundina", "main agle", "I will pay next", "ನಾಳೆ ಅಥವಾ", "ಮತ್ತು", "मेरे भाई के", "one of"])
+def test_a_day_that_is_still_missing_is_unfinished(words):
+    assert is_unfinished(words)
+
+
+async def test_sound_of_a_nod_does_not_leak_into_the_next_turn():
+    async with Rig(ear=Ear(0.9)) as r:
+        await r.finished()
+        await r.line.say("yes", "yes speaking")
+        await r.talking()
+        reply = r.agent._reply
+        await r.line.say("hmm", "ಹೌದು")
+        await r.until(lambda: not reply.active)
+        await r.line.say("long", "I have already paid")
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert 3 < r.ear.heard[-1] < 4.6
+
+
+async def test_kannada_words_with_a_wrong_language_tag_are_not_judged_by_tone():
+    async with Rig(ear=Ear(0.0)) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        r.agent.stt.tag, asked = "hi-IN", len(r.ear.heard)
+        await r.line.say("pay", "ನಾನು payment ಈಗಾಗಲೇ ಕಟ್ಟಿದ್ದೀನಿ")
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert len(r.ear.heard) == asked
+
+
+class BrokenEar(Ear):
+    def finished(self, sound):
+        super().finished(sound)
+        raise RuntimeError("model broke")
+
+
+class SlowEar(Ear):
+    def finished(self, sound):
+        time.sleep(1.5)
+        return super().finished(sound)
+
+
+@pytest.mark.parametrize("ear", [BrokenEar(0.0), SlowEar(0.0)])
+async def test_the_call_goes_on_by_words_when_smart_turn_fails_or_hangs(ear, caplog):
+    lags = []
+
+    async def watch():
+        while True:
+            before = time.monotonic()
+            await asyncio.sleep(0.01)
+            lags.append(time.monotonic() - before)
+    with caplog.at_level(logging.INFO, "voice.latency"):
+        async with Rig(ear=ear) as r:
+            await r.finished()
+            await r.answered("yes", "yes speaking")
+            watcher = asyncio.create_task(watch())
+            await r.line.say("long", "I have already paid")
+            ended = time.monotonic()
+            await r.until(lambda: len(r.said("owner")) == 2)
+            assert time.monotonic() - ended < 2.2 and r.flow.result.main_outcome == "already_paid"
+            watcher.cancel()
+            await r.finished()
+    assert max(lags) < 0.3  # a hanging model holds up its own thread, never the call
+    turn = [json.loads(m.getMessage().split(" ", 1)[1]) for m in caplog.records if m.name == "voice.latency"][-1]
+    assert turn["smart_turn"] == "fallback" and turn["smart_turn_ms"] < 900
+
+
+async def test_speaking_while_the_model_still_thinks_drops_its_answer():
+    """Barge-in before a word of the answer: no late tool call, no old voice."""
+    model = Model([3.0, ("do_not_call", "{}")], [("cannot_pay_now", '{"reason": "money"}')])
+    async with Rig(model) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        await r.line.say("pay", "well my brother handles these papers")
+        await r.until(lambda: model.started == 1)
+        await r.line.say("long", "he lost his salary you see")  # longer than the model takes
+        assert r.flow.result.requests == [] and not r.flow.ended
+        await r.until(lambda: model.started == 2)
+        await r.finished()
+        await asyncio.sleep(1.5)
+        assert r.flow.result.requests == [] and r.flow.result.reason == "money"
+
+
+SAID = [("मैं सोमवार को payment कर दूँगा।", None, "hi-IN", "hi"), ("I will make the payment...", "after speaking with my brother.", "en-IN", "en"),
+        ("मैं अगले", "सोमवार को payment करूँगा।", "hi-IN", "hi"), ("ನಾನು ಮುಂದಿನ", "ಸೋಮವಾರ ಹಣ ಕೊಡುತ್ತೇನೆ.", "kn-IN", "kn"), ("ನಾನು Monday payment ಮಾಡ್ತೀನಿ", None, "en-IN", "kn")]
+
+
+@pytest.mark.parametrize("first,rest,tag,language", SAID)
+async def test_a_promise_with_a_pause_in_it_is_one_turn(first, rest, tag, language):
+    """Tests A to D of the voice checklist, with 1.5 s of silence in the middle. The words are given, the timing is real."""
+    async with Rig(ear=Ear(0.9)) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        r.agent.stt.tag, quiet_from = tag, time.monotonic()
+        await r.line.say("pay", first)
+        if rest:
+            await asyncio.sleep(1.5)
+            assert not any(on for at, on in r.speaker.log if at > quiet_from)
+            await r.line.say("long", rest)
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert r.said("owner")[-1] == f"{first} {rest or ''}".strip()
+        assert r.flow.result.main_outcome == "will_pay" and r.flow.language == language
+
+
+async def test_wait_stop_i_already_paid():
+    """Test E of the checklist."""
+    async with Rig() as r:
+        await r.finished()
+        await r.line.say("yes", "yes speaking")
+        await r.talking(1.0)
+        old, began = r.agent._reply, time.monotonic()
+        await r.line.say("long", "Wait, stop. I already paid.")
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert next(at for at, on in r.speaker.log if at > began and not on) - began < 0.7
+        assert old.handle.interrupted and r.flow.result.main_outcome == "already_paid"
+        await r.finished()
+        assert r.agent.counts.n["pauses"] == 1 and r.agent.counts.n["false_interruptions"] == r.agent.counts.n["missed_interruptions"] == 0
+
+
+async def test_a_noise_is_counted_as_a_false_interruption(caplog):
+    with caplog.at_level(logging.INFO, "voice.latency"):
+        async with Rig() as r:
+            await r.finished()
+            await r.line.say("yes", "yes speaking")
+            await r.talking()
+            await r.line.say("long", None)
+            await r.finished()
+            r.agent.counts.finish()
+    assert r.agent.counts.n["false_interruptions"] == 1 and r.agent.counts.n["owner_turns"] == 1
+    from app.voice.latency import report
+    text = report([m.getMessage() for m in caplog.records if m.name == "voice.latency"])
+    assert "false interruptions     100.0%  (1 of 1 pauses)" in text and "language en" in text
+
+
+def test_sound_of_a_turn_is_bounded_and_a_lone_noise_is_forgotten():
+    sound = OwnerSound()
+
+    def hear(seconds, level):
+        for _ in range(int(seconds * 50)):
+            sound.add(rtc.AudioFrame(np.full(320, level, np.int16).tobytes(), 16000, 1, 320))
+    sound.speech_started()
+    hear(60, 5)
+    assert sound._kept <= 8 * 16000 + 320 and len(sound.turn()) <= 8 * 16000 + 320
+    sound.speech_stopped()
+    hear(5, 0)
+    sound.speech_started()
+    hear(3, 9)
+    assert not (sound.turn() == 5).any()
+
+
+async def test_a_noise_does_not_stop_the_model_from_acting():
+    async with Rig(Model([1.0, ("do_not_call", "{}")])) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        await r.line.say("pay", "well my brother handles these papers")
+        await r.until(lambda: r.agent.brain.model.started == 1)
+        await r.line.say("hmm", None)
+        await r.until(lambda: r.flow.ended, 6)

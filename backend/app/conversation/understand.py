@@ -65,6 +65,18 @@ def detect_language(text: str, current: str, stt_language: str | None = None) ->
     return current
 
 
+def spoken_language(text: str, tag: str | None) -> str | None:
+    """The language these words were spoken in, or None when unsure. Unlike detect_language it never guesses.
+
+    Any Kannada in them makes it Kannada, whatever the recogniser's tag says.
+    """
+    if KN_SCRIPT.search(text) or {w.lower() for w in LATIN_WORD.findall(text)} & (KN_ROMAN - HI_ROMAN):
+        return "kn"
+    if HI_SCRIPT.search(text):
+        return "hi"
+    return (tag or "").lower().replace("_", "-").split("-", 1)[0] or None
+
+
 def is_mixed(text: str) -> bool:
     """Kannada or Hindi speech carrying real English words (or both Indian scripts)."""
     latin = [w for w in LATIN_WORD.findall(text) if len(w) > 2 and w.lower() not in FILLER | KN_ROMAN | HI_ROMAN]
@@ -278,10 +290,11 @@ def is_nod(text: str) -> bool:
 _UNFINISHED = re.compile(
     r"(\.\.\.|…|,|-)\s*$|"
     # The recogniser may end a pause with a full stop, so one is allowed after these.
-    r"(?:^|\s)(and|but|because|so|or|if|then|when|that|the|a|to|by|on|in|for|with|from|before|after|my|i|i'?m|i'?ll|um+|uh+|hm+|actually|basically|"
+    r"(?:^|\s)(and|but|because|so|or|if|then|when|that|the|a|to|by|on|in|for|with|of|an|from|before|after|my|i|i'?m|i'?ll|um+|uh+|hm+|actually|basically|"
     r"aur|lekin|magar|kyu?nki|kyo?nki|matlab|toh|main|mein|mera|mere|agar|jab|phir|woh|matte|aadre|adre|andre|yaakandre|aamele|naanu|nanu|nanna|"
-    r"और|लेकिन|मगर|क्योंकि|मतलब|तो|मैं|मेरा|मेरे|मेरी|अगर|जब|फिर|कि|वो|उम्म?|हम्म|"
-    r"ಮತ್ತೆ|ಆದರೆ|ಆದ್ರೆ|ಅಂದ್ರೆ|ಯಾಕಂದ್ರೆ|ಆಮೇಲೆ|ನಾನು|ನನ್ನ|ಹ್ಮ್)\s*[.।]?\s*$|"
+    r"और|लेकिन|मगर|क्योंकि|मतलब|या|एक|के|तो|मैं|मेरा|मेरे|मेरी|अगर|जब|फिर|कि|वो|उम्म?|हम्म|"
+    r"ಮತ್ತೆ|ಮತ್ತು|ಹಾಗು|ಹಾಗೂ|ಅಥವಾ|ಆದರೆ|ಆದ್ರೆ|ಅಂದರೆ|ಅಂದ್ರೆ|ಯಾಕಂದ್ರೆ|ಯಾಕೆಂದರೆ|ಅದರಿಂದ|ಇದರಿಂದ|ಆಮೇಲೆ|ನಾನು|ನನ್ನ|ನಮ್ಮ|ಒಂದು|ಈ|ಆ|ಹ್ಮ್)\s*[.।]?\s*$|"
+    r"(?:^|\s)(next|this coming|agle|agli|agla|mundina|अगले|अगली|अगला|ಮುಂದಿನ)\s*[.।]?\s*$|"  # "next ...": the day is still to come
     r"\b(will|can|shall|i'?ll|we'?ll) pay\W*$", re.I)
 
 

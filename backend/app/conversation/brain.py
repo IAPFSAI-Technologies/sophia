@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from livekit.agents import llm
@@ -131,6 +131,7 @@ class Brain:
         self.tokens_in = self.tokens_out = 0
         self.last_source = "script"  # rules | model, kept for the call log
         self.mark: Callable[[str], None] = lambda _event: None  # latency marks, set by the voice agent
+        self.before_acting: Callable[[], Awaitable[None]] | None = None  # the voice agent waits here while the owner is talking
         self._guess: Intent | None = None
 
     # --- text simulator: everything returned is taken as delivered ----------------
@@ -206,6 +207,8 @@ class Brain:
             if said:
                 flow.last_reply = " ".join(said)
             if call:
+                if self.before_acting:
+                    await self.before_acting()
                 say(flow.act(*call).text)
             if call or said:
                 return
