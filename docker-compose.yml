@@ -7,7 +7,7 @@ x-app: &app
   env_file:\n    - .env\n    - backend/.env
   environment: &env
     DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in root .env}@127.0.0.1:5432/tax
-    LIVEKIT_URL: ws://127.0.0.1:7880
+    LIVEKIT_URL: ws://127.0.0.1:7880\n    LIVEKIT_PUBLIC_URL: wss://voice.${DOMAIN:?set DOMAIN in root .env}
     LIVEKIT_PUBLIC_URL: wss://voice.${DOMAIN:?set DOMAIN in root .env}
     LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in root .env}
     LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in root .env}
