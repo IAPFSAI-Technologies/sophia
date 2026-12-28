@@ -33,6 +33,7 @@ backend/app/
 ├── voice/                 # Real-time voice & telephony
 │   ├── voice_agent.py     # LiveKit Agents worker (STT / TTS / VAD / turn handling)
 │   ├── echo.py            # Echo removal for phone calls
+│   ├── smart_turn/        # Judges by tone whether the speaker has finished
 │   ├── latency.py         # Per-turn times and the p50/p95 report
 │   ├── dialer.py          # Campaign worker (DIALER=simulate | livekit)
 │   └── trunk.py           # One-time LiveKit SIP trunk registration CLI

@@ -43,6 +43,8 @@ class Config(BaseSettings):
     vad_min_silence: float = 0.35  # silence that ends one stretch of speech
     endpoint_min_delay: float = 1.0  # silence before a finished sentence is answered; people pause this long between sentences
     endpoint_max_delay: float = 2.5  # the same, when the words stop mid-thought ("I will pay...")
+    smart_turn: bool = True  # also judge by tone whether a Hindi or English speaker has finished
+    smart_turn_threshold: float = 0.7  # higher: more patient
     interrupt_after_browser: float = 0.25  # speech over the agent this long stops it
     interrupt_after_phone: float = 0.35  # longer: speakerphone echo comes in short bursts
     resume_after: float = 1.5  # stopped for a noise and no words came: carry on after this
@@ -50,7 +52,7 @@ class Config(BaseSettings):
     aec_warmup_phone: float = 3.0  # ours first has to find the delay of the line
     phone_echo_cancellation: bool = True  # WebRTC AEC3 in this process; browsers run their own
     stt_min_speech_ms: int = 120
-    stt_min_silence_ms: int = 350
+    stt_min_silence_ms: int = 600  # shorter pauses do not split what the recogniser hears; keep it under endpoint_min_delay
     reconnect_grace: float = 10.0  # a browser that lost the network may come back this long
 
     llm_provider: str = "sarvam"  # sarvam | bedrock | openai_compatible | none

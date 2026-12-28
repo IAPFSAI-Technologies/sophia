@@ -1,3 +1,4 @@
 -r requirements.txt
 livekit-plugins-aws==1.9.7
 livekit-plugins-silero==1.9.7
+onnxruntime==1.32.0

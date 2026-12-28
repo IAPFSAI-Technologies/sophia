@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import pytest
 from livekit import rtc
 from livekit.agents import llm, stt, tts
@@ -21,7 +22,8 @@ from livekit.plugins import silero
 from app.conversation.brain import Brain
 from app.conversation.flow import CallFacts, CallFlow, Dues
 from app.conversation.understand import detect_language, is_unfinished
-from app.voice.voice_agent import PhoneAgent, conversation, script_changes
+from app.voice.smart_turn import SmartTurn
+from app.voice.voice_agent import OwnerSound, PhoneAgent, conversation, script_changes
 
 FACTS = CallFacts(owner_name="Ramesh Kumar", dues=[Dues("A-12", Decimal(5400), "2026-27", "Rajajinagar")], today=date(2026, 12, 23), language="kn", corporation="Bengaluru West City Corporation", demo=True)
 FRAME = 320  # 20 ms at 16 kHz
@@ -220,13 +222,13 @@ class ModelStream:
 
 
 class Rig:
-    def __init__(self, model=None, channel="browser"):
-        self.model, self.channel = model, channel
+    def __init__(self, model=None, channel="browser", ear=None):
+        self.model, self.channel, self.ear = model, channel, ear
 
     async def __aenter__(self):
         self.line, self.voice, self.speaker = Line(), Voice(), Speaker()
         self.agent = PhoneAgent(Brain(CallFlow(FACTS), self.model), Ears(self.line), self.voice)
-        self.session = conversation(silero.VAD.load(min_silence_duration=0.35), self.channel)
+        self.session = conversation(silero.VAD.load(min_silence_duration=0.35), self.channel, self.agent, self.ear)
         sync = TranscriptSynchronizer(next_in_chain_audio=self.speaker, next_in_chain_text=Text())
         self.session.input.audio, self.session.output.audio, self.session.output.transcription = self.line, sync.audio_output, sync.text_output
         await self.session.start(self.agent, record=False)
@@ -371,6 +373,65 @@ async def test_a_pause_in_the_middle_is_not_the_end():
         assert not any(on for at, on in r.speaker.log if at > quiet_from)
         await r.until(lambda: len(r.said("owner")) == 2)
         assert r.said("owner")[-1] == "my brother used to handle this I have already paid this one"
+
+
+class Ear:
+    """Stands in for Smart Turn: always as sure as it is told."""
+
+    def __init__(self, sure):
+        self.sure, self.heard = sure, []
+
+    def finished(self, sound):
+        self.heard.append(len(sound) / 16000)
+        return self.sure
+
+
+def test_smart_turn_model_runs():
+    """That the real model is wired up right. How good it is was measured on its public test set, see docs/voice.md."""
+    ear = SmartTurn()
+    assert ear.finished(np.frombuffer(clip("pay"), dtype=np.int16)) < 0.2
+    assert ear.finished(np.concatenate([np.frombuffer(clip("yes"), dtype=np.int16), np.zeros(9600, np.int16)])) > 0.8
+
+
+def test_smart_turn_gets_the_turn_without_the_long_silence_after_it():
+    sound = OwnerSound()
+
+    def hear(seconds, level):
+        for _ in range(int(seconds * 50)):
+            sound.add(rtc.AudioFrame(np.full(320, level, np.int16).tobytes(), 16000, 1, 320))
+    hear(5, 1)
+    hear(0.1, 9)
+    sound.speech_started()
+    hear(2.9, 9)
+    hear(0.35, 0)
+    sound.speech_stopped()
+    hear(0.6, 0)
+    heard = sound.turn()
+    assert (heard == 9).sum() == 3 * 16000 and abs((heard == 0).sum() - 3200) <= 320 and (heard == 1).sum() < 16000
+    sound.end_turn()
+    assert sound.turn() is None
+
+
+@pytest.mark.parametrize("sure,low,high", [(0.9, 0.8, 1.8), (0.1, 2.3, 3.3)])
+async def test_the_same_words_wait_longer_when_the_voice_goes_on(sure, low, high):
+    async with Rig(ear=Ear(sure)) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        await r.line.say("long", "I have already paid")
+        ended = time.monotonic()
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert low < time.monotonic() - ended < high
+        assert 3 < r.ear.heard[-1] < 4.6  # this turn only, not the one before
+
+
+async def test_kannada_is_judged_by_words_only():
+    async with Rig(ear=Ear(0.0)) as r:
+        await r.finished()
+        await r.answered("yes", "ಹೌದು, ಹೇಳಿ")
+        await r.line.say("pay", "ನಾನು ಈಗಾಗಲೇ ಕಟ್ಟಿದ್ದೀನಿ")
+        ended = time.monotonic()
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert time.monotonic() - ended < 1.8 and not r.ear.heard
 
 
 async def test_nothing_is_said_after_a_question():

@@ -15,12 +15,14 @@ import json
 import logging
 import re
 import time
+from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
 
+import numpy as np
 from livekit import api, rtc
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, StopResponse, cli, llm, room_io, stt as speech
 from livekit.agents.voice import SpeechHandle
@@ -38,6 +40,7 @@ from app.services.service import facts_for, finish_call
 from app.conversation.understand import detect_language, is_nod, is_unfinished, is_voicemail, understand
 from app.voice.echo import EchoCanceller
 from app.voice.latency import TurnClock
+from app.voice.smart_turn import LANGUAGES as SMART_TURN_LANGUAGES, RATE, SmartTurn
 
 log = logging.getLogger("voice")
 VOICE = {"kn": ("kn-IN", "voice_kn"), "hi": ("hi-IN", "voice_hi"), "en": ("en-IN", "voice_en")}
@@ -138,6 +141,7 @@ class PhoneAgent(Agent):
         self._finals: set[tuple] = set()
         self._last_final = ("", 0.0)
         self._timer: asyncio.TimerHandle | None = None
+        self._sound = OwnerSound()
 
     def _clock(self) -> TurnClock:
         self._count += 1
@@ -153,12 +157,20 @@ class PhoneAgent(Agent):
         s.on("agent_false_interruption", self._on_false_interruption)
         self._speak(self.brain.flow.opening().text)
 
+    @property
+    def stt_language(self) -> str | None:
+        return self._stt_language
+
+    def turn_sound(self) -> np.ndarray | None:
+        return self._sound.turn()
+
     # --- hearing ----------------------------------------------------------------
     async def stt_node(self, audio, model_settings):
         """Every transcript passes here before it can stop the agent or become a turn."""
         async def timed():
             async for frame in audio:
                 self._next.mark("audio_input_started_at")
+                self._sound.add(frame)
                 yield frame
 
         async for ev in Agent.default.stt_node(self, timed(), model_settings):
@@ -207,6 +219,7 @@ class PhoneAgent(Agent):
         if self.done.is_set():
             return
         self._cancel_timer()
+        self._sound.end_turn()
         if last and last.point and not last.audible and last.handle and last.handle.interrupted:
             # The owner went on talking before a word of our answer was heard, so it was one
             # turn, not two. Take the half turn back, with anything it saved.
@@ -328,8 +341,10 @@ class PhoneAgent(Agent):
         if ev.new_state == "speaking":
             self._cancel_timer()
             self._next.mark("speech_started_at")
+            self._sound.speech_started()
             self._overlap_at = time.time() if self.session.agent_state == "speaking" else None
         else:
+            self._sound.speech_stopped()
             self._overlap_at = None
             if self.brain.flow.ended and not (self._reply and self._reply.active):
                 self._after(1.0, self._hang_up)
@@ -369,12 +384,56 @@ async def _split(text: str) -> AsyncIterator[str]:
             yield sentence
 
 
-class SentenceEnd:
-    """Tells the session whether the owner's words sound finished. Local rules, so it costs no time or money.
+class OwnerSound:
+    """The sound of the owner's turn so far, for judging by ear whether it is finished."""
 
-    A finished sentence is answered after endpoint_min_delay, an unfinished one after endpoint_max_delay.
+    def __init__(self) -> None:
+        self._frames: deque[np.ndarray] = deque()
+        self._kept = self._turn = self._quiet = 0  # samples kept, since the turn began, and since the last speech
+        self._speaking = False
+
+    def add(self, frame: rtc.AudioFrame) -> None:
+        if frame.sample_rate != RATE:
+            return
+        self._frames.append(np.frombuffer(frame.data, dtype=np.int16).copy())
+        self._kept += len(self._frames[-1])
+        if self._speaking:
+            self._turn += len(self._frames[-1])
+        if self._quiet:
+            self._quiet += len(self._frames[-1])
+        while self._kept - len(self._frames[0]) >= 8 * RATE:
+            self._kept -= len(self._frames.popleft())
+
+    def speech_stopped(self) -> None:
+        self._quiet = int(config().vad_min_silence * RATE)  # the detector takes this long to be sure
+
+    def speech_started(self) -> None:
+        self._quiet = 0
+        if not self._speaking:
+            self._speaking, self._turn = True, int(0.7 * RATE)  # the detector notices speech a little late
+
+    def end_turn(self) -> None:
+        self._speaking, self._turn, self._quiet = False, 0, 0
+
+    def turn(self) -> np.ndarray | None:
+        """None when there is too little to judge by."""
+        # Smart Turn was made for 0.2 s of silence at the end. With 0.8 s it misses a third of the unfinished sentences.
+        extra = max(0, self._quiet - int(0.2 * RATE))
+        if self._turn - extra < 1.7 * RATE:  # under a second of speech: "yes", "no"
+            return None
+        sound = np.concatenate(self._frames)
+        return sound[max(0, len(sound) - self._turn):len(sound) - extra]
+
+
+class TurnEnd:
+    """Tells the session whether the owner has finished, by their words and, in Hindi and English, their tone.
+
+    If either says "not yet", the answer waits for endpoint_max_delay instead of endpoint_min_delay.
     """
-    model, provider = "sentence-end-rules", "sophia"
+    model, provider = "words-and-smart-turn", "sophia"
+
+    def __init__(self, agent: PhoneAgent | None = None, ear: SmartTurn | None = None) -> None:
+        self._agent, self._ear = agent, ear
 
     async def supports_language(self, language) -> bool:
         return True
@@ -384,16 +443,31 @@ class SentenceEnd:
 
     async def predict_end_of_turn(self, chat_ctx: llm.ChatContext, *, timeout: float | None = None) -> float:
         said = next((m.text_content for m in reversed(chat_ctx.messages()) if m.role == "user"), "") or ""
-        return 0.1 if is_unfinished(said) else 0.9
+        if is_unfinished(said):
+            return 0.1
+        return 0.9 if await self._sounds_finished() else 0.1
+
+    async def _sounds_finished(self) -> bool:
+        if not self._agent or not self._ear or (self._agent.stt_language or "").split("-")[0] not in SMART_TURN_LANGUAGES:
+            return True
+        if (sound := self._agent.turn_sound()) is None:
+            return True
+        try:
+            sure = await asyncio.wait_for(asyncio.to_thread(self._ear.finished, sound), 0.5)
+        except Exception as exc:  # the words alone still decide, so the call goes on
+            log.warning("smart turn did not answer: %s", type(exc).__name__)
+            return True
+        log.info("smart turn: finished=%.2f after %.1fs of speech", sure, len(sound) / RATE)
+        return sure >= config().smart_turn_threshold
 
 
-def conversation(vad, channel: str = "browser") -> AgentSession:
+def conversation(vad, channel: str = "browser", agent: PhoneAgent | None = None, ear: SmartTurn | None = None) -> AgentSession:
     c, phone = config(), channel == "phone"
     vad.update_options(activation_threshold=c.vad_threshold_phone if phone else c.vad_threshold_browser)
     return AgentSession(
         vad=vad,
         turn_handling={
-            "turn_detection": SentenceEnd(),
+            "turn_detection": TurnEnd(agent, ear),
             "endpointing": {"mode": "fixed", "min_delay": c.endpoint_min_delay, "max_delay": c.endpoint_max_delay},
             # Judged on sound, not words: waiting for words would let the agent talk on for a second.
             # The pause is undone when no words follow, so traffic or a cough costs only a short stop.
@@ -412,6 +486,7 @@ server = AgentServer(num_idle_processes=1)  # one warm process: the host is size
 def prewarm(proc: JobProcess) -> None:
     import psycopg  # noqa: F401  # avoid blocking the event loop on first call
     proc.userdata["vad"] = silero.VAD.load(min_speech_duration=config().vad_min_speech, min_silence_duration=config().vad_min_silence)
+    proc.userdata["ear"] = SmartTurn() if config().smart_turn else None
 
 
 server.setup_fnc = prewarm
@@ -509,7 +584,7 @@ async def entrypoint(ctx: JobContext) -> None:
     brain = Brain(CallFlow(facts), language_model())
     echo = EchoCanceller() if channel == "phone" and config().phone_echo_cancellation else None
     agent = PhoneAgent(brain, **ears_and_voice(facts.language, names), call_id=call_id, echo=echo, tell=interrupted_sign(ctx.room))
-    voice = conversation(ctx.proc.userdata["vad"], channel)
+    voice = conversation(ctx.proc.userdata["vad"], channel, agent, ctx.proc.userdata["ear"])
     watch_line(ctx.room, agent, 0 if phone else config().reconnect_grace)
     voice.on("close", lambda _ev: agent.done.set())
     voice.on("error", lambda ev: log.error("speech service error: %s", type(getattr(ev.error, "error", ev.error)).__name__))

@@ -17,7 +17,7 @@ owner's ear ◄─ LiveKit ◄─ Sarvam TTS (sound starts while later sentences
 
 - **Both directions are always open.** Sophia keeps hearing while she speaks. Speech, model output and sound are all streamed over sockets; nothing waits for a complete reply.
 - **Interruption.** Voice over Sophia for `INTERRUPT_AFTER_*` pauses her at once. If words follow, the rest of her reply is thrown away and the new words are answered. If none follow (traffic, a cough), she carries on after `RESUME_AFTER`. "Haan", "hmm" and similar over her voice do not stop the conversation.
-- **Patience.** Sophia answers after 1 second of silence, or 2.5 seconds when the words stop mid-thought ("lekin", "I will pay"). This is most of the reply time, on purpose: with 0.4 s she cut into people's pauses on the first real call. After asking a question she says nothing more, and only checks "are you there?" after 10 seconds.
+- **Patience.** Sophia answers after 1 second of silence, or 2.5 seconds when the owner does not sound finished: the words stop mid-thought ("lekin", "I will pay") or, in Hindi and English, the tone goes on. This is most of the reply time, on purpose: with 0.4 s she cut into people's pauses on the first real call. After asking a question she says nothing more, and only checks "are you there?" after 10 seconds.
 - **Turns.** Each reply is its own `Reply` object. Anything arriving late for an older one is ignored. If the owner adds words before hearing the answer, the first turn is rolled back and both parts are answered together.
 - **Transcript.** Only what was actually played is saved and shown to the model. A reply that was cut has `interrupted = true` and shows "Cut off here" on the call page.
 - **Business actions.** Rules decide outcomes. A model may only call an action with complete, valid arguments, and never from partial speech. Disclosures, consent, do-not-call and approved lines are unchanged.
@@ -26,6 +26,7 @@ owner's ear ◄─ LiveKit ◄─ Sarvam TTS (sound starts while later sentences
 |---|---|
 | `voice/voice_agent.py` | The LiveKit worker: hearing, turns, speaking, hanging up |
 | `voice/echo.py` | Echo removal for phone calls |
+| `voice/smart_turn/` | Judging by tone whether a Hindi or English speaker has finished |
 | `voice/latency.py` | Times per turn, and the report |
 | `conversation/brain.py`, `flow.py` | What to say and what to record |
 | `frontend/lib/voice.ts`, `components/voice.tsx` | The browser's side, shared by the join page and the simulator |
@@ -41,13 +42,31 @@ owner's ear ◄─ LiveKit ◄─ Sarvam TTS (sound starts while later sentences
 
 AEC3 alone covers about 0.5 s of delay, so `echo.py` first finds the delay (up to 1.5 s). It also silences echo that slips through while AEC3 readjusts, by learning how loud the echo is on this line. The price: on a loudspeaker phone, an owner who talks over Sophia *more quietly than her echo* is not heard until she pauses.
 
+## Has the owner finished?
+
+Two judges, both inside the worker and free of charge. If either says "not yet", Sophia waits longer.
+
+1. **Words** (`is_unfinished`): Kannada, Hindi and English.
+2. **Tone**: [Smart Turn v3.2](https://github.com/pipecat-ai/smart-turn), about 40 ms on one core. Hindi and English only. It calls every Kannada sentence unfinished, so for Kannada only the words count. Neither does LiveKit's own detector know Kannada.
+
+Measured on 200 Hindi and 200 English samples of Smart Turn's public test set, with our threshold of 0.7. The Hindi samples are computer voices, the English ones are people:
+
+| | Finished, recognised as finished | Unfinished, recognised as unfinished |
+|---|---|---|
+| Hindi | 93% | 88% |
+| English | 94% | 92% |
+
+A finished sentence taken for unfinished costs 1.5 seconds more waiting. Silence at the end is cut to 0.2 seconds before the model hears it: with 0.8 seconds it caught only 70% of unfinished Hindi sentences.
+
+LiveKit's `v1-mini` was tried too. On 12 finished and 12 unfinished sentences from computer voices it caught 0 of 6 unfinished Hindi ones, against 4 of 6 for Smart Turn. LiveKit's full `v1` model is a paid cloud service for self-hosted agents, so it is not used.
+
 ## Settings worth changing
 
 | Problem on real calls | Change |
 |---|---|
 | Noise keeps stopping her | Raise `VAD_THRESHOLD_*` by 0.05, or `INTERRUPT_AFTER_*` by 0.1 |
 | She is slow to give way | Lower `INTERRUPT_AFTER_*` |
-| She answers before people finish | Raise `ENDPOINT_MIN_DELAY` (finished sentences) or `ENDPOINT_MAX_DELAY` (unfinished ones) |
+| She answers before people finish | Raise `SMART_TURN_THRESHOLD` (Hindi, English), `ENDPOINT_MIN_DELAY` (finished sentences) or `ENDPOINT_MAX_DELAY` (unfinished ones) |
 | She feels slow | Lower `ENDPOINT_MIN_DELAY` in steps of 0.1; below about 0.8 she starts cutting into pauses |
 | Echo removal is suspected of harm | `PHONE_ECHO_CANCELLATION=false`, then compare |
 
@@ -65,6 +84,7 @@ Measured on 28 December 2026, on an Apple M5, over real WebRTC with the real wor
 |---|---|---|
 | End of speech to first sound sent (p50) | 1.11 s | 1.11 s |
 | The same, as the owner hears it | 1.4–1.6 s | 1.5–1.6 s |
+| The same, when the owner did not sound finished | 2.9–3.1 s | 3.0–3.1 s |
 | Owner starts talking until her voice is gone from the earpiece | 0.53–0.55 s | 0.71–0.79 s |
 
 ## Tests
