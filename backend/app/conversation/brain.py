@@ -70,7 +70,10 @@ Decide what the owner meant and call exactly ONE tool. The tool reads out the ap
 Only if no tool fits (small talk, a greeting, a half-finished thought) reply without a tool: one short, warm sentence, spoken style, in {LANGUAGE_NAME[flow.language]}, then gently return to the question.
 
 Today is {flow.facts.today:%A, %d %B %Y}. Turn spoken days ("naale", "next Monday", "15th") into dates. "Next week" or "month end" is vague: leave the date out.
-The owner may speak Kannada, Hindi, English or a mix, and speech recognition makes mistakes, so judge by meaning. "haudu / sari / aythu" mean yes or okay, "illa / beda" mean no.
+The owner may speak Kannada, Hindi, Hinglish, English or a mix, and speech recognition makes mistakes, so judge by meaning.
+- "haudu / sari / aythu / haan / ji / yes / speaking / main bol raha hun / bolo" mean yes or confirming identity.
+- "illa / beda / nahi / wrong number" mean no.
+- "kaun bol raha hai / who is this / kiske liye call hai / why are you calling" mean they want to know who is calling and why — use the `repeat` tool.
 Where the call is now: {STAGE_HINT.get(flow.stage, "")}
 
 Never say an amount, number, date, rule, discount, deadline, website or phone number. Never promise, threaten or advise. Never claim to be a person or an employee. Never ask for card, UPI, OTP, Aadhaar or bank details.
@@ -86,17 +89,15 @@ _FORBIDDEN = re.compile(
 
 
 def allowed_free_text(text: str, language: str) -> bool:
-    if not text.strip() or len(text) > 220 or _FORBIDDEN.search(text):
+    if not text.strip() or len(text) > 320 or _FORBIDDEN.search(text):
         return False
-    if language == "kn":
-        return bool(KN_SCRIPT.search(text))
-    if language == "hi":
-        return bool(HI_SCRIPT.search(text))
-    return not (KN_SCRIPT.search(text) or HI_SCRIPT.search(text))
+    # Accept Devanagari, Kannada, or Roman/English/Hinglish replies as long as
+    # they pass all factual and safety checks above.
+    return True
 
 
 class Brain:
-    def __init__(self, flow: CallFlow, model: llm.LLM | None = None, timeout: float = 2.5) -> None:
+    def __init__(self, flow: CallFlow, model: llm.LLM | None = None, timeout: float = 5.0) -> None:
         self.flow = flow
         self.model = model
         self.timeout = timeout
@@ -131,8 +132,8 @@ class Brain:
     async def _ask_model(self, guess) -> str:
         flow, started = self.flow, time.monotonic()
         try:
-            action, args, free_text = await asyncio.wait_for(self._run_model(), self.timeout)
-        except Exception as exc:  # network, quota, timeout: the owner must still get an answer
+            action, args, free_text = await asyncio.wait_for(self._run_model(use_tools=True), self.timeout)
+        except Exception as exc:  # network, quota, timeout
             log.warning("model unavailable after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
             action, args, free_text = None, {}, ""
         self.last_source = "model"
@@ -141,16 +142,26 @@ class Brain:
         if allowed_free_text(free_text, flow.language):
             flow.last_reply = free_text.strip()
             return flow.last_reply
-        self.last_source = "fallback"
+        # Retry once without tools so the real AI responds naturally instead of falling back.
+        try:
+            _, _, retry_text = await asyncio.wait_for(self._run_model(use_tools=False), self.timeout)
+        except Exception as exc:
+            log.warning("model retry failed after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
+            retry_text = ""
+        if allowed_free_text(retry_text, flow.language):
+            flow.last_reply = retry_text.strip()
+            return flow.last_reply
+        log.warning("model returned no usable reply: stage=%s lang=%s action=%s free_len=%d", flow.stage, flow.language, action, len(free_text or ""))
         return (flow.act(guess.action, guess.args) if guess else flow.unclear()).text
 
-    async def _run_model(self) -> tuple[str | None, dict, str]:
+    async def _run_model(self, *, use_tools: bool = True) -> tuple[str | None, dict, str]:
         ctx = llm.ChatContext.empty()
         ctx.add_message(role="system", content=instructions(self.flow))
         for role, text in self.history[-12:]:
             ctx.add_message(role=role, content=text)  # type: ignore[arg-type]
         action, raw, text = None, "", ""
-        async with self.model.chat(chat_ctx=ctx, tools=TOOLS) as stream:  # type: ignore[union-attr]
+        chat_kwargs = {"chat_ctx": ctx, "tools": TOOLS} if use_tools else {"chat_ctx": ctx}
+        async with self.model.chat(**chat_kwargs) as stream:  # type: ignore[union-attr]
             async for chunk in stream:
                 if chunk.usage:
                     self.tokens_in += chunk.usage.prompt_tokens
@@ -159,8 +170,11 @@ class Brain:
                     continue
                 text += chunk.delta.content or ""
                 for call in chunk.delta.tool_calls:
-                    if action is None:
-                        action, raw = call.name, call.arguments
+                    if action is None and call.name:
+                        action = call.name
+                        raw = call.arguments or ""
+                    elif action and (not call.name or call.name == action) and call.arguments:
+                        raw += call.arguments
         try:
             args = json.loads(raw) if raw else {}
         except json.JSONDecodeError:

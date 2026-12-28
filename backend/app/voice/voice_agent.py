@@ -106,7 +106,7 @@ class PhoneAgent(Agent):
                 self.done.set()
                 raise StopResponse
             answer = await self.brain.reply(text, self._stt_language)
-            log.info("turn answered by %s", self.brain.last_source)
+            log.info("turn answered by %s (stage=%s lang=%s stt_lang=%s chars=%d)", self.brain.last_source, self.brain.flow.stage, self.brain.flow.language, self._stt_language, len(text))
             await self._speak(answer)
         raise StopResponse  # the brain has answered; no other reply is generated
 
@@ -201,6 +201,7 @@ server = AgentServer()
 
 
 def prewarm(proc: JobProcess) -> None:
+    import psycopg  # noqa: F401  # avoid blocking the event loop on first call
     proc.userdata["vad"] = silero.VAD.load(min_silence_duration=0.35, activation_threshold=0.5)
 
 
