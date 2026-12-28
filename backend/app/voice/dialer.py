@@ -11,10 +11,10 @@ import json
 import logging
 from datetime import timedelta
 
-from .config import config
-from .db import Call, now, session
-from .personas import simulate
-from .service import apply_retention, claim_next, facts_for, finish_call, release_stuck_calls
+from app.core.config import config
+from app.db.db import Call, now, session
+from app.services.personas import simulate
+from app.services.service import apply_retention, claim_next, facts_for, finish_call, release_stuck_calls
 
 log = logging.getLogger("dialer")
 AGENT_NAME = "property-tax-agent"
@@ -56,7 +56,7 @@ async def tick() -> int:
             await (run_simulated if channel == "simulated" else dispatch_agent)(call_id)
         except Exception as exc:
             log.error("call %s could not start: %s", call_id, type(exc).__name__)
-            from .flow import Result
+            from app.conversation.flow import Result
             with session() as s:
                 finish_call(s, call_id, Result(call_status="failed", summary="The call could not be started. A technical fault, not the owner."), [])
         await asyncio.sleep(0.3 if channel == "phone" else 0)

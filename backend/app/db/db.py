@@ -14,8 +14,8 @@ from typing import Any
 from sqlalchemy import JSON, Date, DateTime, Engine, ForeignKey, Index, Numeric, String, Text, TypeDecorator, UniqueConstraint, create_engine, event, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
-from .config import DEFAULT_SETTINGS, ROOT, config
-from .security import decrypt, encrypt
+from app.core.config import DEFAULT_SETTINGS, ROOT, config
+from app.core.security import decrypt, encrypt
 
 
 def now() -> datetime:

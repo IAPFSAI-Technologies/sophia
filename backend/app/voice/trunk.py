@@ -9,7 +9,7 @@ import sys
 
 from livekit import api
 
-from .config import config
+from app.core.config import config
 
 
 async def main() -> None:

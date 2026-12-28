@@ -20,14 +20,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
-from . import reports, service
-from .brain import Brain
-from .config import DEFAULT_SETTINGS, ROOT, config
-from .db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, Note, Setting, Target, User, Ward, WorkItem, audit, audit_intact, now, session, settings
-from .flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
-from .model import language_model
-from .logging_config import configure_logging, log_event, new_request_id, request_id_var
-from .security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign, validate_encryption_key
+from app.services import reports
+
+from app.services import service
+from app.conversation.brain import Brain
+from app.core.config import DEFAULT_SETTINGS, ROOT, config
+from app.db.db import Audit, Call, CallDues, Campaign, Correction, DoNotCall, Dues, Note, Setting, Target, User, Ward, WorkItem, audit, audit_intact, now, session, settings
+from app.conversation.flow import FLAGS, OUTCOMES, REASONS, REQUESTS, CallFlow
+from app.conversation.model import language_model
+from app.core.logging_config import configure_logging, log_event, new_request_id, request_id_var
+from app.core.security import check_password, decrypt_bytes, hash_password, mask, normalise_phone, phone_hash, sign, unsign, validate_encryption_key
 
 COOKIE, SESSION_SECONDS, LINK_SECONDS = "session", 8 * 3600, 300
 
@@ -128,7 +130,7 @@ DB = Annotated[Session, Depends(db, scope="function")]
 def health(s: DB) -> dict:
     """Platform probe: verify PostgreSQL and required Neon Object Storage."""
     s.execute(text("SELECT 1"))
-    from .storage import check_storage, configured as storage_configured
+    from app.core.storage import check_storage, configured as storage_configured
     if not storage_configured():
         raise HTTPException(503, "Neon Object Storage is not configured")
     try:
@@ -358,7 +360,7 @@ def recording(token: str, me: Me, s: DB) -> Response:
     if not c.recording:
         raise HTTPException(404, "The recording file is missing")
     try:
-        from .storage import configured as storage_configured, get_recording
+        from app.core.storage import configured as storage_configured, get_recording
         if storage_configured():
             encrypted = get_recording(c.recording)
         else:
@@ -706,7 +708,7 @@ def start_voice_simulation(body: SimulationCall, me: Editor, s: DB) -> dict:
     """Talk to the agent from this browser's microphone."""
     from livekit import api
 
-    from .dialer import AGENT_NAME
+    from app.voice.dialer import AGENT_NAME
     c = config()
     if not c.voice_ready:
         raise HTTPException(409, "Voice is not set up yet. Add the LiveKit and Sarvam keys to backend/.env")
@@ -736,7 +738,7 @@ def create_simulation_invitation(body: SimulationCall, request: Request, me: Edi
 def redeem_simulation_invitation(invite: str) -> dict:
     """Redeem a short-lived invite and return a narrowly scoped LiveKit token."""
     from livekit import api
-    from .dialer import AGENT_NAME
+    from app.voice.dialer import AGENT_NAME
 
     data = unsign("browser_call_invite", invite, max_age=900)
     if not data or not isinstance(data.get("call_id"), str):
@@ -761,7 +763,7 @@ def redeem_simulation_invitation(invite: str) -> dict:
 @app.post("/api/simulations/phone")
 def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
     """Ring a consented phone once. The same checks as a campaign apply."""
-    from .dialer import dispatch_agent
+    from app.voice.dialer import dispatch_agent
     if not config().phone_ready:
         raise HTTPException(409, "Phone calling is not set up yet. Add the SIP trunk to backend/.env")
     with session() as s:
@@ -779,7 +781,7 @@ def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
     try:
         asyncio.run(dispatch_agent(call_id))
     except Exception:
-        from .flow import Result
+        from app.conversation.flow import Result
         with session() as s:
             service.finish_call(s, call_id, Result(call_status="failed", summary="The voice server did not answer."), [])
         raise HTTPException(502, "The voice server did not answer. Is LiveKit running?") from None

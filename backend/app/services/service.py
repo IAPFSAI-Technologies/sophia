@@ -14,11 +14,11 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .config import config
-from .db import ActiveLine, Call, CallDues, Campaign, DoNotCall, Dues, Target, Turn, Ward, WorkItem, audit, now, settings
-from .flow import CallFacts, Result
-from .flow import Dues as SpokenDues
-from .security import normalise_phone, phone_hash
+from app.core.config import config
+from app.db.db import ActiveLine, Call, CallDues, Campaign, DoNotCall, Dues, Target, Turn, Ward, WorkItem, audit, now, settings
+from app.conversation.flow import CallFacts, Result
+from app.conversation.flow import Dues as SpokenDues
+from app.core.security import normalise_phone, phone_hash
 
 IST = ZoneInfo("Asia/Kolkata")
 LANGUAGE_CODES = {"kannada": "kn", "kn": "kn", "hindi": "hi", "hi": "hi", "english": "en", "en": "en", "": "kn"}

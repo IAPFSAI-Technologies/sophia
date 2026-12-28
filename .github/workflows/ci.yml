@@ -25,7 +25,7 @@ jobs:
       - run: pytest -q
         working-directory: backend
       - name: Import the LiveKit worker and verify dispatch name
-        run: python -c "from app.dialer import AGENT_NAME; from app.voice_agent import server; assert AGENT_NAME == 'property-tax-agent'; assert server is not None"
+        run: python -c "from app.voice.dialer import AGENT_NAME; from app.voice.voice_agent import server; assert AGENT_NAME == 'property-tax-agent'; assert server is not None"
         working-directory: backend
   frontend:
     runs-on: ubuntu-latest

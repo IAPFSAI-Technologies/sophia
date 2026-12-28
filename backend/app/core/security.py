@@ -12,7 +12,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from cryptography.fernet import Fernet, InvalidToken
 
-from .config import ROOT, config
+from app.core.config import ROOT, config
 
 _hasher = PasswordHasher()
 

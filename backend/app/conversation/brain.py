@@ -17,8 +17,8 @@ from typing import Any
 
 from livekit.agents import llm
 
-from .flow import FAQ_TOPICS, REASONS, CallFlow
-from .understand import HI_SCRIPT, KN_SCRIPT, understand
+from app.conversation.flow import FAQ_TOPICS, REASONS, CallFlow
+from app.conversation.understand import HI_SCRIPT, KN_SCRIPT, understand
 
 log = logging.getLogger("brain")
 

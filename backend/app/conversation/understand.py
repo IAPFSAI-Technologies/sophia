@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import spoken
+from app.conversation import spoken
 
 KN_SCRIPT, HI_SCRIPT = re.compile(r"[\u0C80-\u0CFF]"), re.compile(r"[\u0900-\u097F]")
 LATIN_WORD = re.compile(r"[A-Za-z']+")

@@ -11,10 +11,10 @@ import secrets
 
 from sqlalchemy import select
 
-from .config import ROOT, config
-from .db import Campaign, User, Ward, session, settings
-from .security import hash_password
-from .service import import_dues, start_campaign
+from app.core.config import ROOT, config
+from app.db.db import Campaign, User, Ward, session, settings
+from app.core.security import hash_password
+from app.services.service import import_dues, start_campaign
 
 USERS = [("officer", "Officer, Rajajinagar", "officer", ["Rajajinagar", "Malleshwaram"]), ("supervisor", "Revenue Supervisor", "supervisor", []),
          ("admin", "Administrator", "administrator", []), ("auditor", "Auditor", "auditor", [])]
@@ -38,7 +38,7 @@ def main() -> None:
         s.flush()
         start_campaign(s, c, "seed")
     if config().dialer == "simulate":
-        from .dialer import tick
+        from app.voice.dialer import tick
         asyncio.run(tick())
         with session() as s:
             c = s.get_one(Campaign, 1)

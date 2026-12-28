@@ -1,0 +1,133 @@
+name: Deploy Sophia to AWS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "Dockerfile"
+      - "Dockerfile.voice"
+      - "infra/docker-compose.aws.yml"
+      - "infra/Caddyfile"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to EC2
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/sophia_deploy_key
+          chmod 600 ~/.ssh/sophia_deploy_key
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Sync repository to EC2
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ubuntu' }}
+        run: |
+          set -euo pipefail
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude '.env' \
+            --exclude 'backend/.env' \
+            --exclude 'infra/terraform/.terraform' \
+            --exclude 'infra/terraform/*.tfstate*' \
+            --exclude 'infra/terraform/*.tfvars' \
+            --exclude 'node_modules' \
+            --exclude '.venv' \
+            -e "ssh -i ~/.ssh/sophia_deploy_key -o StrictHostKeyChecking=accept-new" \
+            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/sophia/"
+
+      - name: Write runtime env files and start Compose stack
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ubuntu' }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || 'sophia.iapfsai.com' }}
+          VOICE_DOMAIN: ${{ vars.VOICE_DOMAIN || 'voice.sophia.iapfsai.com' }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATA_KEY: ${{ secrets.DATA_KEY }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          INITIAL_ADMIN_SETUP_TOKEN: ${{ secrets.INITIAL_ADMIN_SETUP_TOKEN }}
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/sophia_deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<REMOTE
+          set -euo pipefail
+          cd /opt/sophia
+
+          if [ -f .host-config ]; then
+            source .host-config
+          fi
+
+          BUCKET="\${AWS_S3_BUCKET:-${AWS_S3_BUCKET}}"
+          REGION="\${AWS_REGION:-${AWS_REGION}}"
+
+          cat > .env <<EOF
+          APP_DOMAIN=${APP_DOMAIN}
+          VOICE_DOMAIN=${VOICE_DOMAIN}
+          AWS_REGION=\$REGION
+          AWS_S3_BUCKET=\$BUCKET
+          LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+          LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+          EOF
+
+          cat > backend/.env <<EOF
+          DATABASE_URL=${DATABASE_URL}
+          DATA_KEY=${DATA_KEY}
+          AWS_REGION=\$REGION
+          AWS_S3_BUCKET=\$BUCKET
+          LIVEKIT_URL=ws://127.0.0.1:7880
+          LIVEKIT_PUBLIC_URL=wss://${VOICE_DOMAIN}
+          LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+          LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+          SARVAM_API_KEY=${SARVAM_API_KEY}
+          INITIAL_ADMIN_SETUP_TOKEN=${INITIAL_ADMIN_SETUP_TOKEN}
+          SECURE_COOKIES=true
+          DEMO_MODE=true
+          DIALER=simulate
+          EOF
+
+          chmod 600 .env backend/.env
+          docker compose -f infra/docker-compose.aws.yml config --quiet
+          docker compose -f infra/docker-compose.aws.yml up -d --build --remove-orphans
+          docker compose -f infra/docker-compose.aws.yml ps
+          REMOTE
+
+      - name: Health check
+        env:
+          APP_DOMAIN: ${{ vars.APP_DOMAIN || 'sophia.iapfsai.com' }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            if curl -fsS "https://${APP_DOMAIN}/api/health"; then
+              echo ""
+              echo "Health check passed for https://${APP_DOMAIN}"
+              exit 0
+            fi
+            echo "Waiting for HTTPS/health check (attempt $i/12)..."
+            sleep 10
+          done
+          echo "Note: if Cloudflare DNS A record for ${APP_DOMAIN} is not yet pointing to EC2 IPv4, Let's Encrypt SSL will activate once DNS propagates."
+          exit 1

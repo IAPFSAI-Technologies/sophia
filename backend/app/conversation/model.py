@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from livekit.agents import llm
 
-from .config import config
+from app.core.config import config
 
 
 def language_model() -> llm.LLM | None:

@@ -4,9 +4,9 @@ from __future__ import annotations
 import random
 from datetime import timedelta
 
-from .brain import Brain
-from .db import now
-from .flow import CallFacts, CallFlow, Result
+from app.conversation.brain import Brain
+from app.db.db import now
+from app.conversation.flow import CallFacts, CallFlow, Result
 
 SCRIPTS: dict[str, list[list[str]]] = {
     "kn": [

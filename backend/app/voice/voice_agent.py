@@ -19,16 +19,16 @@ from livekit import api, rtc
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, JobProcess, StopResponse, cli, llm, room_io
 from livekit.plugins import sarvam, silero
 
-from .brain import Brain
-from .config import config
-from .db import Call, now, session, settings
-from .dialer import AGENT_NAME
-from .flow import CallFlow, Result
-from .model import language_model
-from .storage import configured as storage_configured, put_recording
-from .security import encrypt_bytes
-from .service import facts_for, finish_call
-from .understand import demands_floor, is_voicemail
+from app.conversation.brain import Brain
+from app.core.config import config
+from app.db.db import Call, now, session, settings
+from app.voice.dialer import AGENT_NAME
+from app.conversation.flow import CallFlow, Result
+from app.conversation.model import language_model
+from app.core.storage import configured as storage_configured, put_recording
+from app.core.security import encrypt_bytes
+from app.services.service import facts_for, finish_call
+from app.conversation.understand import demands_floor, is_voicemail
 
 log = logging.getLogger("voice")
 VOICE = {"kn": ("kn-IN", "voice_kn"), "hi": ("hi-IN", "voice_hi"), "en": ("en-IN", "voice_en")}

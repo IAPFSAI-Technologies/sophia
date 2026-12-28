@@ -4,7 +4,7 @@ from pathlib import Path
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class Config(BaseSettings):
@@ -44,7 +44,7 @@ class Config(BaseSettings):
 
     @property
     def consented(self) -> set[str]:
-        from .security import normalise_phone
+        from app.core.security import normalise_phone
         return {p for n in self.consented_numbers.split(",") if (p := normalise_phone(n))}
 
     @property

@@ -1,0 +1,11 @@
+# Automatic HTTPS via Let's Encrypt (managed by Caddy).
+# Ensure Cloudflare DNS A records are set to "DNS only" (grey cloud) so ACME HTTP-01 and LiveKit WSS work cleanly.
+
+{$APP_DOMAIN:sophia.iapfsai.com} {
+	encode gzip zstd
+	reverse_proxy 127.0.0.1:8000
+}
+
+{$VOICE_DOMAIN:voice.sophia.iapfsai.com} {
+	reverse_proxy 127.0.0.1:7880
+}

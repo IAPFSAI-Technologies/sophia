@@ -29,7 +29,7 @@ services:
 
   dialer:
     <<: *app
-    command: python -m app.dialer
+    command: python -m app.voice.dialer
 
   agent:
     <<: *app
@@ -37,7 +37,7 @@ services:
       context: .
       dockerfile: Dockerfile.voice
     image: sophia-voice:latest
-    command: python -m app.voice_agent start
+    command: python -m app.voice.voice_agent start
     stop_grace_period: 6m
     deploy:
       resources:

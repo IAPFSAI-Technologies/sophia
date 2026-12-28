@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
-from . import spoken
-from .lines import LINES, WHEN
-from .understand import detect_language, is_mixed
+from app.conversation import spoken
+from app.conversation.lines import LINES, WHEN
+from app.conversation.understand import detect_language, is_mixed
 
 CALL_STATUSES = ("completed", "no_answer", "busy", "switched_off", "invalid_number", "dropped", "failed")
 OUTCOMES = ("will_pay", "already_paid", "needs_help", "disputes_dues", "refuses", "call_back_later", "not_the_owner", "unclear")

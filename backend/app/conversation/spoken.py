@@ -152,7 +152,9 @@ def property_id(value: str, lang: str) -> str:
 
 @lru_cache
 def pronunciations() -> dict[str, dict[str, str]]:
-    path = Path(__file__).parent.parent / "data" / "pronunciations.json"
+    path = Path(__file__).resolve().parent.parent.parent / "data" / "pronunciations.json"
+    if not path.exists():
+        return {}
     return {k.lower(): v for k, v in json.loads(path.read_text("utf-8")).items()}
 
 

@@ -18,7 +18,6 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
     && mkdir -p /srv/backend/data/recordings /srv/frontend/out \
     && chown -R app:app /srv/backend/data
 COPY --chown=app:app backend/app ./app
-COPY --chown=app:app backend/data/pronunciations.json ./data/pronunciations.json
 COPY --from=frontend-build --chown=app:app /build/frontend/out /srv/frontend/out
 USER app
 EXPOSE 8000

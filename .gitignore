@@ -1,6 +1,16 @@
 .env
+backend/.env
 .DS_Store
 
 # Neon CLI and local environment secrets
 .env.local
 .neon
+
+# Terraform local state and secret variable files
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+infra/terraform/crash.log
+infra/terraform/override.tf
+infra/terraform/override.tf.json

@@ -11,9 +11,9 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from .config import config
-from .db import Call, CallDues, Dues, Ward
-from .service import IST
+from app.core.config import config
+from app.db.db import Call, CallDues, Dues, Ward
+from app.services.service import IST
 
 CONNECTED = ("completed", "dropped")
 OUT_COLUMNS = ["property_id", "period", "ward", "call_time", "call_status", "outcome", "promised_date", "reason", "flags", "requests", "language", "recording_link", "transcript_link"]

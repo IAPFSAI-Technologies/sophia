@@ -2,8 +2,8 @@
 import getpass
 import sys
 
-from .db import User, audit, session
-from .security import hash_password
+from app.db.db import User, audit, session
+from app.core.security import hash_password
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
