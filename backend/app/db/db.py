@@ -11,7 +11,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
-from sqlalchemy import JSON, Date, DateTime, Engine, ForeignKey, Index, Numeric, String, Text, TypeDecorator, UniqueConstraint, create_engine, event, select, text
+from sqlalchemy import JSON, Date, DateTime, Engine, ForeignKey, Index, Numeric, String, Text, TypeDecorator, UniqueConstraint, create_engine, event, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from app.core.config import DEFAULT_SETTINGS, ROOT, config
@@ -191,6 +191,7 @@ class Turn(Base):
     text: Mapped[str] = mapped_column(Secret)
     at: Mapped[datetime] = mapped_column(default=now)
     gap_ms: Mapped[int | None]
+    interrupted: Mapped[bool | None]  # the owner spoke over this; text holds only what was heard
 
 
 class WorkItem(Base):
@@ -300,6 +301,8 @@ def engine() -> Engine:
     e = make_engine(config().database_url)
     Base.metadata.create_all(e)
     with e.begin() as c:
+        if not any(col["name"] == "interrupted" for col in inspect(c).get_columns("turns")):  # databases made before Dec 2026
+            c.exec_driver_sql("ALTER TABLE turns ADD COLUMN " + ("IF NOT EXISTS " if e.dialect.name == "postgresql" else "") + "interrupted BOOLEAN")
         for statement in _GUARDS[e.dialect.name]:
             c.exec_driver_sql(statement)
     return e

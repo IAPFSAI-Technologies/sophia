@@ -3,7 +3,9 @@
 Order of work:
 1. Local rules answer clear, short replies at once (no model, no cost, no delay).
 2. Otherwise the language model picks one action, or says a short sentence.
-3. If the model is slow, down or breaks a rule, the local reading is used.
+3. Free text is released sentence by sentence as the model writes it, each one
+   checked first. A tool call runs only once it is complete and valid.
+4. If the model fails twice, the owner is asked to say it again.
 """
 from __future__ import annotations
 
@@ -12,13 +14,13 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from livekit.agents import llm
 
 from app.conversation.flow import FAQ_TOPICS, REASONS, CallFlow
-from app.conversation.understand import HI_SCRIPT, KN_SCRIPT, understand
+from app.conversation.understand import Intent, only_wants_the_floor, understand
 
 log = logging.getLogger("brain")
 
@@ -50,6 +52,7 @@ TOOLS = [
     _tool("end_call", "Everything is done, or the owner says goodbye."),
 ]
 TOOL_NAMES = {t.info.name for t in TOOLS}
+_SCHEMAS = {t.info.name: t.info.raw_schema["parameters"] for t in TOOLS}
 
 STAGE_HINT = {
     "confirm": "You asked whether you are speaking with the owner. They have not confirmed yet.",
@@ -97,87 +100,163 @@ def allowed_free_text(text: str, language: str) -> bool:
     return True
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?।])[\"'”’]?\s+")
+
+
+def valid_call(name: str | None, raw: str) -> dict | None:
+    """The arguments of a finished tool call, or None when it must not run.
+
+    Cut-off JSON, an unknown tool or a missing required field is never acted on. An
+    optional field with a value outside its list is dropped, not guessed.
+    """
+    if name not in _SCHEMAS:
+        return None
+    try:
+        args = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(args, dict):
+        return None
+    properties = _SCHEMAS[name]["properties"]
+    args = {k: v for k, v in args.items() if k in properties and ("enum" not in properties[k] or v in properties[k]["enum"])}
+    return args if all(k in args for k in _SCHEMAS[name]["required"]) else None
+
+
 class Brain:
     def __init__(self, flow: CallFlow, model: llm.LLM | None = None, timeout: float = 5.0) -> None:
         self.flow = flow
         self.model = model
         self.timeout = timeout
-        self.history: list[tuple[str, str]] = []  # (role, text)
+        self.history: list[tuple[str, str]] = []  # (role, text); the agent's side is only what the owner heard
         self.tokens_in = self.tokens_out = 0
-        self.last_source = "script"  # rules | model | fallback, kept for the call log
+        self.last_source = "script"  # rules | model, kept for the call log
+        self.mark: Callable[[str], None] = lambda _event: None  # latency marks, set by the voice agent
+        self._guess: Intent | None = None
 
+    # --- text simulator: everything returned is taken as delivered ----------------
     def opening(self) -> str:
         text = self.flow.opening().text
-        self.history.append(("assistant", text))
+        self.delivered(text)
         return text
 
     async def reply(self, owner_text: str, stt_language: str | None = None) -> str:
         """Handle one owner turn and return what to say ('' when the call is already over)."""
-        flow = self.flow
-        if flow.ended:
+        if self.flow.ended:
             return ""
-        flow.heard(owner_text, stt_language)
-        self.history.append(("user", owner_text))
-        guess = understand(owner_text, flow.stage, flow.facts.today)
-        if guess and (guess.sure or self.model is None):
-            self.last_source = "rules"
-            text = flow.act(guess.action, guess.args).text
-        elif self.model is None:
-            self.last_source = "rules"
-            text = flow.unclear().text
-        else:
-            text = await self._ask_model(guess)
-        self.history.append(("assistant", text))
+        text = self.begin(owner_text, stt_language)
+        if text is None:
+            text = " ".join([sentence async for sentence in self.think()])
+        self.delivered(text)
         return text
 
-    async def _ask_model(self, guess) -> str:
-        flow, started = self.flow, time.monotonic()
-        try:
-            action, args, free_text = await asyncio.wait_for(self._run_model(use_tools=True), self.timeout)
-        except Exception as exc:  # network, quota, timeout
-            log.warning("model unavailable after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
-            action, args, free_text = None, {}, ""
+    # --- one turn, in steps the voice agent can cancel ------------------------------
+    def begin(self, owner_text: str, stt_language: str | None = None) -> str | None:
+        """Take in one owner turn. Returns the answer when local rules are sure, None when think() is needed."""
+        flow = self.flow
+        flow.heard(owner_text, stt_language)
+        self.history.append(("user", owner_text))
+        guess = self._guess = understand(owner_text, flow.stage, flow.facts.today)
+        self.last_source = "rules"
+        if guess and (guess.sure or self.model is None):
+            return flow.act(guess.action, guess.args).text
+        if guess is None and only_wants_the_floor(owner_text):
+            return flow.go_on().text
+        if self.model is None:
+            return flow.unclear().text
         self.last_source = "model"
-        if action in TOOL_NAMES:
-            return flow.act(action, args).text
-        if allowed_free_text(free_text, flow.language):
-            flow.last_reply = free_text.strip()
-            return flow.last_reply
-        # Retry once without tools so the real AI responds naturally instead of falling back.
-        try:
-            _, _, retry_text = await asyncio.wait_for(self._run_model(use_tools=False), self.timeout)
-        except Exception as exc:
-            log.warning("model retry failed after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
-            retry_text = ""
-        if allowed_free_text(retry_text, flow.language):
-            flow.last_reply = retry_text.strip()
-            return flow.last_reply
-        log.warning("model returned no usable reply: stage=%s lang=%s action=%s free_len=%d", flow.stage, flow.language, action, len(free_text or ""))
-        return (flow.act(guess.action, guess.args) if guess else flow.unclear()).text
+        return None
 
-    async def _run_model(self, *, use_tools: bool = True) -> tuple[str | None, dict, str]:
+    def delivered(self, text: str) -> None:
+        """Record what the owner really heard; an interrupted reply is recorded only up to the cut."""
+        if text:
+            self.history.append(("assistant", text))
+
+    def checkpoint(self) -> tuple:
+        return self.flow.checkpoint(), len(self.history)
+
+    def rollback(self, point: tuple) -> None:
+        """Undo a turn whose answer the owner never heard, because they were still talking."""
+        self.flow.restore(point[0])
+        del self.history[point[1]:]
+
+    async def think(self) -> AsyncIterator[str]:
+        """The model's answer, one checked sentence at a time. Closing this stops the model."""
+        # The model runs in its own task: a cancelled consumer always cancels it, and no
+        # action can run afterwards.
+        out: asyncio.Queue[str | None] = asyncio.Queue()
+        task = asyncio.create_task(self._think(out.put_nowait))
+        task.add_done_callback(lambda _t: out.put_nowait(None))
+        try:
+            while (sentence := await out.get()) is not None:
+                yield sentence
+            await task  # a bug in our own code must not pass silently
+        finally:
+            task.cancel()
+
+    async def _think(self, say: Callable[[str], None]) -> None:
+        flow = self.flow
+        for use_tools in (True, False):  # the retry has no tools, so the model has to answer in words
+            started, said = time.monotonic(), []
+            try:
+                async with asyncio.timeout(self.timeout):
+                    call = await self._run_model(use_tools, said, say)
+            except Exception as exc:  # network, quota, timeout; a half-received tool call is dropped with it
+                log.warning("model failed after %.1fs: %s", time.monotonic() - started, type(exc).__name__)
+                call = None
+            if said:
+                flow.last_reply = " ".join(said)
+            if call:
+                say(flow.act(*call).text)
+            if call or said:
+                return
+        log.warning("model gave no usable reply: stage=%s lang=%s", flow.stage, flow.language)
+        guess = self._guess
+        say((flow.act(guess.action, guess.args) if guess else flow.unclear()).text)
+
+    async def _run_model(self, use_tools: bool, said: list[str], say: Callable[[str], None]) -> tuple[str, dict] | None:
+        """Stream one model answer. Sentences go out through say(); returns a complete, valid tool call or None."""
         ctx = llm.ChatContext.empty()
         ctx.add_message(role="system", content=instructions(self.flow))
         for role, text in self.history[-12:]:
             ctx.add_message(role=role, content=text)  # type: ignore[arg-type]
-        action, raw, text = None, "", ""
-        chat_kwargs = {"chat_ctx": ctx, "tools": TOOLS} if use_tools else {"chat_ctx": ctx}
-        async with self.model.chat(**chat_kwargs) as stream:  # type: ignore[union-attr]
+        name, call_id, raw, pending, blocked = None, "", "", "", False
+
+        def release(sentence: str) -> None:
+            nonlocal blocked
+            sentence = sentence.strip()
+            if not sentence or blocked:
+                return
+            if not allowed_free_text(" ".join([*said, sentence]), self.flow.language):
+                blocked = True  # nothing after a broken rule is spoken either
+                return
+            said.append(sentence)
+            say(sentence)
+
+        self.mark("llm_request_started_at")
+        async with self.model.chat(chat_ctx=ctx, **({"tools": TOOLS} if use_tools else {})) as stream:  # type: ignore[union-attr]
             async for chunk in stream:
                 if chunk.usage:
                     self.tokens_in += chunk.usage.prompt_tokens
                     self.tokens_out += chunk.usage.completion_tokens
                 if not chunk.delta:
                     continue
-                text += chunk.delta.content or ""
+                if chunk.delta.content or chunk.delta.tool_calls:
+                    self.mark("first_llm_token_at")
                 for call in chunk.delta.tool_calls:
-                    if action is None and call.name:
-                        action = call.name
-                        raw = call.arguments or ""
-                    elif action and (not call.name or call.name == action) and call.arguments:
-                        raw += call.arguments
-        try:
-            args = json.loads(raw) if raw else {}
-        except json.JSONDecodeError:
-            args = {}
-        return action, args if isinstance(args, dict) else {}, text
+                    if name is None and call.name:
+                        name, call_id, raw = call.name, call.call_id, call.arguments or ""
+                    elif name and (not call.name or call.call_id == call_id):
+                        raw += call.arguments or ""
+                pending += chunk.delta.content or ""
+                if name is None:
+                    *done, pending = _SENTENCE_END.split(pending)
+                    for sentence in done:
+                        release(sentence)
+        if name is None:
+            release(pending)
+            return None
+        args = valid_call(name, raw)
+        if args is None:
+            log.warning("dropped an incomplete or invalid tool call: %s", name if name in TOOL_NAMES else "unknown tool")
+            return None
+        return name, args

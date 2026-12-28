@@ -305,7 +305,7 @@ def call_page(call_id: str, me: Me, s: DB) -> dict:
     audit(s, me.username, "call_viewed", f"call:{c.id}")
     return {**call_row(c), "summary": c.summary, "owner_words": c.owner_words, "callback_at": c.callback_at, "paid_date": c.paid_date, "original": c.original, "has_recording": bool(c.recording),
             "reply_gap_ms": c.reply_gap_ms, "reply_gap_max_ms": c.reply_gap_max_ms, "cost": c.cost,
-            "turns": [{"who": t.who, "text": t.text, "at": t.at, "gap_ms": t.gap_ms} for t in c.turns],
+            "turns": [{"who": t.who, "text": t.text, "at": t.at, "gap_ms": t.gap_ms, "interrupted": bool(t.interrupted)} for t in c.turns],
             "corrections": [{"by": x.by, "at": x.at, "why": x.why, "changes": x.changes} for x in c.corrections], "history": [call_row(h) for h in history]}
 
 

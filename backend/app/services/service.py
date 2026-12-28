@@ -322,7 +322,7 @@ def finish_call(s: Session, call_id: str, result: Result, turns: list[dict[str, 
         call.flags = ["wrong_number"]
     call.original = {"call_status": call.call_status, "main_outcome": call.main_outcome, "promised_date": call.promised_date.isoformat() if call.promised_date else None,
                      "reason": call.reason, "flags": call.flags, "requests": call.requests}
-    call.turns = [Turn(seq=i, who=t["who"], text=t["text"], at=t.get("at") or now(), gap_ms=t.get("gap_ms")) for i, t in enumerate(turns)]
+    call.turns = [Turn(seq=i, who=t["who"], text=t["text"], at=t.get("at") or now(), gap_ms=t.get("gap_ms"), interrupted=t.get("interrupted")) for i, t in enumerate(turns)]
     if gaps := [t["gap_ms"] for t in turns if t.get("gap_ms")]:
         call.reply_gap_ms, call.reply_gap_max_ms = int(statistics.median(gaps)), max(gaps)
     call.cost = _cost(settings(s), call, turns, tokens)

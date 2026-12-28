@@ -28,8 +28,8 @@ HI_ROMAN = set(
 FILLER = {"ok", "okay", "yes", "no", "hello", "hi", "hm", "hmm", "yeah", "yep", "sir", "madam", "thanks", "sure", "ji", "ah", "um", "bye"}
 
 
-def detect_language(text: str, current: str, stt_language: str | None = None) -> str:
-    """Language for the next reply. Stays put on fillers so "ok" never flips a Kannada call to English."""
+def asks_for_language(text: str) -> str | None:
+    """The language the owner asked for in words ("in Hindi please")."""
     lowered = text.lower()
     if re.search(r"\b(kannadadalli|in kannada|kannada\s+(maat|mat|bar))|ಕನ್ನಡದಲ್ಲಿ|कन्नड़ में", lowered):
         return "kn"
@@ -37,6 +37,15 @@ def detect_language(text: str, current: str, stt_language: str | None = None) ->
         return "hi"
     if re.search(r"\b(english\s+(please|me|mein|alli)|in english)\b|ಇಂಗ್ಲಿಷ್‌?ನಲ್ಲಿ|अंग्रेज़ी में", lowered):
         return "en"
+    # The greeting offers three languages, so a bare "Hindi" or "ಕನ್ನಡ" is an answer to that.
+    bare = {"kannada": "kn", "ಕನ್ನಡ": "kn", "कन्नड़": "kn", "hindi": "hi", "ಹಿಂದಿ": "hi", "हिंदी": "hi", "हिन्दी": "hi", "english": "en", "ಇಂಗ್ಲಿಷ್": "en", "अंग्रेज़ी": "en", "इंग्लिश": "en"}
+    return bare.get(lowered.strip(" .!?,।"))
+
+
+def detect_language(text: str, current: str, stt_language: str | None = None) -> str:
+    """Language for the next reply. Stays put on fillers so "ok" never flips a Kannada call to English."""
+    if asked := asks_for_language(text):
+        return asked
     kn, hi = len(KN_SCRIPT.findall(text)), len(HI_SCRIPT.findall(text))
     if kn or hi:
         return "kn" if kn >= hi else "hi"
@@ -248,9 +257,35 @@ def is_voicemail(text: str) -> bool:
     return bool(VOICEMAIL.search(text))
 
 
-def demands_floor(text: str) -> bool:
-    """A single word that should still stop the agent talking ("beda", "stop")."""
-    return bool(STOP_WORDS.search(text) or DNC.search(text))
+def only_wants_the_floor(text: str) -> bool:
+    """Just "wait", "ruko", "one minute": the owner wants us quiet and has not said anything yet."""
+    return len(text.split()) <= 3 and bool(STOP_WORDS.search(text))
+
+
+_NODS = {
+    "hm", "hmm", "hmmm", "mm", "mmm", "mhm", "uh", "huh", "uhhuh", "ah", "oh", "ok", "okay", "yes", "yeah", "yep", "right", "sure",
+    "haan", "han", "haa", "ji", "accha", "acha", "achha", "theek", "thik", "hai", "haudu", "howdu", "sari", "aythu", "aytu", "hu", "hoo",
+    "ಹೌದು", "ಹೌದ", "ಹೂಂ", "ಹೂ", "ಹ್ಮ್", "ಹಾಂ", "ಹಾ", "ಸರಿ", "ಆಯ್ತು", "ಓಕೆ", "ओके", "हाँ", "हां", "हूँ", "हूं", "हम्म", "जी", "अच्छा", "ठीक", "है",
+}
+
+
+def is_nod(text: str) -> bool:
+    """"hmm", "haan ji", "haudu": said while listening, not a wish to speak."""
+    words = re.sub(r"[^\w\s\u0900-\u097F\u0C80-\u0CFF]", "", text.lower().replace("-", "")).split()
+    return 0 < len(words) <= 3 and all(w in _NODS for w in words)
+
+
+_UNFINISHED = re.compile(
+    r"(\.\.\.|…|,|-)\s*$|"
+    r"(?:^|\s)(and|but|because|so|or|if|then|the|a|to|by|on|in|before|after|my|i|i'?m|i'?ll|um+|uh+|actually|"
+    r"aur|lekin|magar|kyu?nki|matlab|toh|main|mein|matte|aadre|adre|andre|yaakandre|naanu|nanu|"
+    r"और|लेकिन|मगर|क्योंकि|मतलब|तो|मैं|ಮತ್ತೆ|ಆದರೆ|ಆದ್ರೆ|ಅಂದ್ರೆ|ಯಾಕಂದ್ರೆ|ನಾನು)\s*$|"
+    r"\b(will|can|shall|i'?ll|we'?ll) pay\W*$", re.I)
+
+
+def is_unfinished(text: str) -> bool:
+    """The words stop mid-thought ("I will pay...", "lekin"), so wait a little longer before answering."""
+    return bool(_UNFINISHED.search(text.strip()))
 
 
 def understand(text: str, stage: str, today: date) -> Intent | None:

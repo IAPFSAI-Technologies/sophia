@@ -6,13 +6,14 @@ change an amount, and always ends with exactly one call status.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
 from app.conversation import spoken
 from app.conversation.lines import LINES, WHEN
-from app.conversation.understand import detect_language, is_mixed
+from app.conversation.understand import asks_for_language, detect_language, is_mixed
 
 CALL_STATUSES = ("completed", "no_answer", "busy", "switched_off", "invalid_number", "dropped", "failed")
 OUTCOMES = ("will_pay", "already_paid", "needs_help", "disputes_dues", "refuses", "call_back_later", "not_the_owner", "unclear")
@@ -83,6 +84,8 @@ class CallFlow:
         self._used: dict[str, int] = {}
         self._confirm_tries = self._unclear = self._silences = 0
         self._said_channels = False
+        self._language_settled = False
+        self._other_language: str | None = None
 
     # --- speaking -----------------------------------------------------------
     def line(self, key: str, **values: str) -> str:
@@ -145,10 +148,33 @@ class CallFlow:
         self.owner_spoke = True
         self._silences = 0
         self.last_owner_words = text.strip()
-        self.language = detect_language(text, self.language, stt_language)
+        self._follow_language(text, stt_language)
         self._heard.add(self.language)
         if is_mixed(text):
             self._heard.add("mixed")
+
+    def _follow_language(self, text: str, stt_language: str | None) -> None:
+        """Follow the owner's language at once at the start or on a full sentence, but not on one misheard word."""
+        found = detect_language(text, self.language, stt_language)
+        if found == self.language or not self._language_settled or len(text.split()) >= 3 or found == self._other_language or asks_for_language(text):
+            self.language, self._other_language = found, None
+        else:
+            self._other_language = found  # a second time in a row and it is believed
+        self._language_settled = True
+
+    # --- undoing and reopening a turn ------------------------------------------
+    def checkpoint(self) -> dict:
+        return copy.deepcopy({k: v for k, v in vars(self).items() if k != "facts"})
+
+    def restore(self, point: dict) -> None:
+        vars(self).update(copy.deepcopy(point))
+
+    def reopen(self) -> bool:
+        """The owner spoke over our goodbye: keep what is saved and listen. Never after "do not call"."""
+        if not self.ended or self.result.call_status != "completed" or "do_not_call" in self.result.requests:
+            return False
+        self.ended, self.stage = False, "wrap_up" if self.confirmed else "confirm"
+        return True
 
     def act(self, action: str, args: dict | None = None) -> Reply:
         """Run one action by name. Unknown or malformed input becomes a polite clarification."""
@@ -172,6 +198,13 @@ class CallFlow:
         if not self.confirmed and self.stage == "confirm":
             return self._say(self.line("ask_person_again", name=self._name))
         return self._say(self.line("clarify"))
+
+    def go_on(self) -> Reply:
+        """The owner only said "wait" or "one minute": give them the floor. Not a misunderstanding."""
+        previous = self.last_reply
+        reply = self._say(self.line("go_on"))
+        self.last_reply = previous
+        return reply
 
     def silence(self) -> Reply:
         """Two prompts, then end. No dues are ever mentioned here."""
