@@ -1,28 +1,40 @@
-name: Deploy Sophia to AWS
+name: Sophia CI/CD
 
 on:
   push:
     branches: [main]
-    paths:
-      - "backend/**"
-      - "frontend/**"
-      - "Dockerfile"
-      - "Dockerfile.voice"
-      - "infra/docker-compose.aws.yml"
-      - "infra/Caddyfile"
-      - ".github/workflows/deploy.yml"
+    paths-ignore:
+      - "infra/terraform/**"
+      - "**.md"
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-prod
+  group: sophia-cicd-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  check:
+    name: Validate Backend & Infra
+    runs-on: [self-hosted, macOS, ARM64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Python syntax (backend/app)
+        run: python3 -m compileall -q backend/app
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra/terraform
+
   deploy:
-    name: Deploy to EC2
+    name: Deploy to AWS EC2
+    needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, macOS, ARM64]
     steps:
       - name: Checkout repository
@@ -129,5 +141,4 @@ jobs:
             echo "Waiting for HTTPS/health check (attempt $i/12)..."
             sleep 10
           done
-          echo "Note: if Cloudflare DNS A record for ${APP_DOMAIN} is not yet pointing to EC2 IPv4, Let's Encrypt SSL will activate once DNS propagates."
           exit 1
