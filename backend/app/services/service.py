@@ -159,6 +159,8 @@ def _clock(value: str) -> time:
 
 
 def window_open(rules: dict, at: datetime) -> bool:
+    if rules.get("test"):  # reason_not_to_dial keeps these to consented numbers
+        return True
     local = at.astimezone(IST)
     if local.weekday() == 6 and not rules["call_on_sundays"] or local.date().isoformat() in rules["holidays"]:
         return False
@@ -199,8 +201,8 @@ def reason_not_to_dial(s: Session, t: Target, dues: list[Dues], at: datetime, *,
         return "says already paid, being checked", True
     if t.attempts >= rules["max_attempts" if t.kind == "first" else "reminder_attempts"]:
         return "attempt limit reached", True
-    if real_phone and config().demo_mode and dues[0].phone not in config().consented:
-        return "demo: number has not consented", True
+    if real_phone and (config().demo_mode or rules.get("test")) and dues[0].phone not in config().consented:
+        return f"{'demo' if config().demo_mode else 'test'}: number has not consented", True
     if t.campaign.status != "running":
         return "campaign is not running", False
     if not window_open(rules, at):

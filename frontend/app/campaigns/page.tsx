@@ -15,7 +15,7 @@ export default function Campaigns() {
     <Page title="Campaigns" actions={canManage(me) && !adding && <button className="btn btn-main" onClick={() => setAdding(true)}>New campaign</button>}>
       <Problem text={error ?? list.error} />
       {canManage(me) && <Upload />}
-      {adding && <Create wards={me.wards} close={() => setAdding(false)} saved={() => { setAdding(false); list.reload(); }} />}
+      {adding && <Create wards={me.wards} hours={me.window} close={() => setAdding(false)} saved={() => { setAdding(false); list.reload(); }} />}
       {!list.data ? !list.error && <Waiting what="campaigns" /> : !list.data.length ? <Empty>No campaigns yet. Upload the dues list, then create one.</Empty>
         : <ul className="space-y-4">{list.data.map((c) => <Row key={c.id} c={c} manage={canManage(me)} onError={setError} reload={list.reload} />)}</ul>}
     </Page>
@@ -32,7 +32,7 @@ function Row({ c, manage, onError, reload }: { c: Campaign; manage: boolean; onE
   return (
     <li className="sheet p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2>{c.name}</h2><p className="text-soft">{f.wards?.length ? f.wards.join(", ") : "All wards"} · {amounts}{f.period ? ` · ${f.period}` : ""} · up to {String(c.rules.max_attempts)} attempts · {String(c.rules.window_start)} to {String(c.rules.window_end)}</p></div>
+        <div><h2>{c.name}</h2><p className="text-soft">{f.wards?.length ? f.wards.join(", ") : "All wards"} · {amounts}{f.period ? ` · ${f.period}` : ""} · up to {String(c.rules.max_attempts)} attempts · {c.rules.test ? "Test: any time, consented numbers only" : `${c.rules.window_start} to ${c.rules.window_end}`}</p></div>
         {manage && <div className="flex gap-2">
           {["draft", "paused", "finished"].includes(c.status) && <Act className="btn btn-main" onError={onError} run={drive("start")}>{c.status === "draft" ? "Start" : c.status === "paused" ? "Resume" : "Start again"}</Act>}
           {c.status === "running" && <Act onError={onError} run={drive("pause")}>Pause</Act>}
@@ -84,10 +84,11 @@ function Upload() {
   );
 }
 
-function Create({ wards, close, saved }: { wards: string[]; close: () => void; saved: () => void }) {
+function Create({ wards, hours, close, saved }: { wards: string[]; hours: [string, string]; close: () => void; saved: () => void }) {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [allWards, setAllWards] = useState(true);
+  const [test, setTest] = useState(false);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -98,13 +99,18 @@ function Create({ wards, close, saved }: { wards: string[]; close: () => void; s
       setError("Minimum amount cannot be greater than maximum amount.");
       return;
     }
+    if (!test && String(f.get("window_start")) >= String(f.get("window_end"))) {
+      setError("Calling hours must end after they start.");
+      return;
+    }
     setBusy(true); setError(undefined);
     try {
       await api("/campaigns", { body: {
         name: f.get("name"), wards: allWards ? [] : f.getAll("wards"),
         period: f.get("period") || null, min_amount: min, max_amount: max,
         max_attempts: number("max_attempts") ?? 3,
-        calls_at_once: number("calls_at_once") ?? 1
+        calls_at_once: number("calls_at_once") ?? 1,
+        ...(test ? { test } : { window_start: f.get("window_start"), window_end: f.get("window_end") })
       }});
       saved();
     } catch (x) { setError((x as Error).message); } finally { setBusy(false); }
@@ -142,7 +148,13 @@ function Create({ wards, close, saved }: { wards: string[]; close: () => void; s
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="field"><span>Maximum attempts per owner</span><input className="input" name="max_attempts" type="number" min={1} max={10} defaultValue={3} required /><small className="text-soft">Total attempts for each selected owner (1–10).</small></label>
           <label className="field"><span>Maximum simultaneous calls</span><input className="input" name="calls_at_once" type="number" min={1} max={5} defaultValue={1} required /><small className="text-soft">How many calls may run at the same time. Demo default: 1.</small></label>
+          <label className="field"><span>Start calling at (India time)</span><input className="input" type="time" name="window_start" defaultValue={hours[0]} disabled={test} required /></label>
+          <label className="field"><span>Stop calling at (India time)</span><input className="input" type="time" name="window_end" defaultValue={hours[1]} disabled={test} required /></label>
         </div>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} className="mt-1" />
+          <span><strong>Test campaign</strong><small className="block text-soft">Runs at any time, on Sundays and holidays too. It only rings real phones that are on the consent list, never other owners.</small></span>
+        </label>
       </section>
       <div className="rounded-md bg-leaf-wash p-3 text-sm">
         <strong>Before starting:</strong> Save creates a draft only. Review the selected records and confirm authorization, consent and calling hours before pressing Start. Use synthetic or consented numbers for demos.

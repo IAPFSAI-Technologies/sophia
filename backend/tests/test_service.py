@@ -236,3 +236,18 @@ def test_dry_run_of_500_records():
         t = service.today()
         assert reports.weekly_pdf(s, None, t).startswith(b"%PDF") and reports.weekly_xlsx(s, None, t).startswith(b"PK")
         assert reports.outcomes_csv(s, None, t, t, "http://x").count("\n") == 501
+
+
+def test_a_test_campaign_runs_at_any_hour_but_only_rings_consented_numbers(monkeypatch):
+    load()
+    night = datetime(2099, 1, 4, 23, 30, tzinfo=IST)  # a Sunday
+    campaign(DEFAULT_SETTINGS)
+    assert claim(night, channel="phone") is None
+    monkeypatch.setattr(config(), "demo_mode", False)  # the limit must not depend on demo mode
+    campaign({**DEFAULT_SETTINGS, "test": True})
+    calls = []
+    while c := claim(night, channel="phone"):
+        calls.append(c)
+    with session() as s:
+        assert [s.get(Call, c).phone_last4 for c in calls] == ["0001"]
+        assert "consented" in s.scalar(select(Target.note).where(Target.status == "skipped"))

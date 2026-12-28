@@ -152,6 +152,21 @@ def test_campaign_from_upload_to_stop(people):
     assert row["status"] == "stopped" and row["progress"] == {"waiting": 1}
 
 
+def test_campaign_hours(people):
+    sup = people("sup")
+    load()
+
+    def rules(**more):
+        r = sup.post("/api/campaigns", json={"name": "Hours", **more})
+        return r.json()["id"] and sup.get("/api/campaigns").json()[0]["rules"] if r.status_code == 200 else r.status_code
+    usual, late = rules(), rules(window_start="09:30", window_end="20:30")
+    assert (usual["window_start"], usual["window_end"], usual["test"]) == ("10:00", "19:00", False)
+    assert (late["window_start"], late["window_end"]) == ("09:30", "20:30")
+    assert rules(window_start="20:00") == 422 and rules(window_end="25:00") == 422
+    assert rules(test=True)["test"] is True
+    assert sup.get("/api/me").json()["window"] == ["10:00", "19:00"]
+
+
 def test_typed_call_is_saved_and_in_the_worklist_at_once(people):
     load()
     off = people("off")

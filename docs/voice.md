@@ -102,4 +102,4 @@ The server, storage and database are extra and are paid whether or not anyone ca
 
 **Roll back.** Revert the commit on `main`. The extra column can stay: older code ignores it. A running call has up to 6 minutes to finish before its worker is replaced.
 
-**Real phone calls** need `SIP_TRUNK_ID` and `SIP_CALLER_ID` (`python -m app.voice.trunk`). In demo mode only `CONSENTED_NUMBERS` can be rung. Campaigns also need `DIALER=livekit`.
+**Real phone calls** need `SIP_TRUNK_ID` and `SIP_CALLER_ID` (`python -m app.voice.trunk`). In demo mode only `CONSENTED_NUMBERS` can be rung. Campaigns also need `DIALER=livekit`. A campaign marked as a test runs at any hour and only ever rings `CONSENTED_NUMBERS`; others keep the hours set when they were created (10:00 to 19:00 unless changed).

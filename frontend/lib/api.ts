@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-export type Me = { id: number; name: string; username: string; role: "officer" | "supervisor" | "administrator" | "auditor"; wards: string[]; corporation: string; demo: boolean; voice_ready: boolean; phone_ready: boolean; dialer: string; today: string };
+export type Me = { id: number; name: string; username: string; role: "officer" | "supervisor" | "administrator" | "auditor"; wards: string[]; corporation: string; demo: boolean; voice_ready: boolean; phone_ready: boolean; window: [string, string]; dialer: string; today: string };
 export type Property = { property_id: string; ward: string; period: string; amount: number };
 export type CallRow = {
   id: string; owner: string; phone: string; at: string; channel: string; state: string; call_status: string | null; outcome: string | null; promised_date: string | null; reason: string | null;

@@ -260,8 +260,8 @@ def me_view(me: Me, s: DB) -> dict:
 
 def me_json(u: User, s: Session) -> dict:
     wards = [w for w in s.scalars(select(Ward.name).order_by(Ward.name)) if u.role != "officer" or w in u.wards]
-    c = config()
-    return {"id": u.id, "name": u.name, "username": u.username, "role": u.role, "wards": wards, "corporation": c.corporation, "demo": c.demo_mode, "voice_ready": c.voice_ready,
+    c, rules = config(), settings(s)
+    return {"id": u.id, "name": u.name, "username": u.username, "role": u.role, "wards": wards, "corporation": c.corporation, "demo": c.demo_mode, "voice_ready": c.voice_ready, "window": [rules["window_start"], rules["window_end"]],
             "phone_ready": c.phone_ready, "dialer": c.dialer, "today": service.today()}
 
 
@@ -466,6 +466,9 @@ class CampaignIn(BaseModel):
     max_amount: float | None = Field(None, ge=0)
     max_attempts: int | None = Field(None, ge=1, le=10)
     calls_at_once: int | None = Field(None, ge=1, le=100)
+    window_start: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # left out: the hours in Settings
+    window_end: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    test: bool = False  # any hour of any day, but only ever rings CONSENTED_NUMBERS
 
 
 @app.get("/api/campaigns")
@@ -487,11 +490,14 @@ def create_campaign(body: CampaignIn, me: Manager, s: DB) -> dict:
     if body.min_amount is not None and body.max_amount is not None and body.min_amount > body.max_amount:
         raise HTTPException(422, "The lowest amount is above the highest amount")
     rules = {k: v for k, v in settings(s).items() if not k.startswith("rate_") and k != "retention_days"}
-    rules.update({k: v for k in ("max_attempts", "calls_at_once") if (v := getattr(body, k)) is not None})
+    rules.update({k: v for k in ("max_attempts", "calls_at_once", "window_start", "window_end") if (v := getattr(body, k)) is not None})
+    if rules["window_start"] >= rules["window_end"]:
+        raise HTTPException(422, "Calling hours must end after they start")
+    rules["test"] = body.test
     c = Campaign(name=body.name.strip(), created_by=me.username, rules=rules, filters=body.model_dump(include={"wards", "period", "min_amount", "max_amount"}, exclude_none=True))
     s.add(c)
     s.flush()
-    audit(s, me.username, "campaign_created", f"campaign:{c.id}")
+    audit(s, me.username, "campaign_created", f"campaign:{c.id}", hours="any (test)" if body.test else f"{rules['window_start']}-{rules['window_end']}")
     return {"id": c.id}
 
 
@@ -762,7 +768,7 @@ def redeem_simulation_invitation(invite: str) -> dict:
 
 @app.post("/api/simulations/phone")
 def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
-    """Ring a consented phone once. The same checks as a campaign apply."""
+    """Ring a consented phone once, at any hour: only numbers on the consent list get this far."""
     from app.voice.dialer import dispatch_agent
     if not config().phone_ready:
         raise HTTPException(409, "Phone calling is not set up yet. Add the SIP trunk to backend/.env")
@@ -772,8 +778,6 @@ def start_phone_simulation(body: SimulationCall, me: Manager) -> dict:
             raise HTTPException(409, "This number is not on the consent list (CONSENTED_NUMBERS), so it cannot be called in a demo")
         if s.get(DoNotCall, dues[0].phone_hash):
             raise HTTPException(409, "This number asked not to be called")
-        if not service.window_open(settings(s), now()):
-            raise HTTPException(409, "It is outside calling hours")
         call = service.new_call(s, dues, "phone", who=me.username)
         if not call:
             raise HTTPException(409, "This number is already on a call")
