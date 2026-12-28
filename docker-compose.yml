@@ -4,13 +4,16 @@ x-app: &app
   image: sophia-app:latest
   restart: unless-stopped
   network_mode: host
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
   env_file:
     - .env
     - backend/.env
   environment: &env
     DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in root .env}@127.0.0.1:5432/tax
     LIVEKIT_URL: ws://127.0.0.1:7880
-    LIVEKIT_PUBLIC_URL: wss://voice.${DOMAIN:?set DOMAIN in root .env}
+    LIVEKIT_PUBLIC_URL: wss://${VOICE_DOMAIN:?set VOICE_DOMAIN in root .env}
     LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in root .env}
     LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in root .env}
     SECURE_COOKIES: "true"
@@ -38,6 +41,12 @@ services:
       dockerfile: Dockerfile.voice
     image: sophia-voice:latest
     command: python -m app.voice.voice_agent start
+    healthcheck:  # the worker answers 503 here while it has no connection to LiveKit
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8081/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     stop_grace_period: 6m
     deploy:
       resources:
@@ -106,9 +115,10 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in root .env}
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in root .env}
+      VOICE_DOMAIN: ${VOICE_DOMAIN:?set VOICE_DOMAIN in root .env}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
       - caddy-config:/config
 

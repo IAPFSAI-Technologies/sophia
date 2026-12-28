@@ -9,4 +9,4 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-voice
 COPY --chown=app:app app ./app
 COPY --chown=app:app data/pronunciations.json ./data/pronunciations.json
 USER app
-CMD ["python", "-m", "app.voice_agent", "start"]
+CMD ["python", "-m", "app.voice.voice_agent", "start"]

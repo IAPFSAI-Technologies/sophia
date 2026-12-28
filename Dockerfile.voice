@@ -9,5 +9,6 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-voice
     && mkdir -p /srv/backend/data/recordings \
     && chown -R app:app /srv/backend/data
 COPY --chown=app:app backend/app ./app
+COPY --chown=app:app backend/data/pronunciations.json ./data/pronunciations.json
 USER app
 CMD ["python", "-m", "app.voice.voice_agent", "start"]

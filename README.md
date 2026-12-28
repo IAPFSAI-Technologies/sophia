@@ -100,6 +100,8 @@ Sophia combines established web, voice and cloud components:
 | Speech & language | Sarvam integration; configurable model providers | Indian-language speech and language support |
 | Deployment | Docker, Docker Compose, Render web service | Repeatable local and hosted deployment |
 
+How the live voice works, its settings, costs, deployment and rollback: [docs/voice.md](docs/voice.md).
+
 ### How the AI is controlled
 
 Sophia is not an unrestricted chatbot. The application follows a controlled conversation flow:
@@ -122,7 +124,7 @@ You can explore the application with synthetic data without connecting a phone l
 cd backend
 python3.12 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m app.seed
+.venv/bin/python -m app.cli.seed
 ```
 
 **2 — Build the web interface**
@@ -148,7 +150,7 @@ To run the simulated campaign dialer in a second terminal:
 
 ```bash
 cd backend
-.venv/bin/python -m app.dialer
+.venv/bin/python -m app.voice.dialer
 ```
 
 The demo dialer uses synthetic records and its configured calling-window safeguards. Do not add real citizen data to a public demo.

@@ -5,6 +5,9 @@ x-app: &app
   image: sophia-app:latest
   restart: unless-stopped
   network_mode: host
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
   env_file:
     - ../.env
     - ../backend/.env
@@ -35,6 +38,12 @@ services:
       dockerfile: Dockerfile.voice
     image: sophia-voice:latest
     command: python -m app.voice.voice_agent start
+    healthcheck:  # the worker answers 503 here while it has no connection to LiveKit
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8081/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     stop_grace_period: 6m
     deploy:
       resources:

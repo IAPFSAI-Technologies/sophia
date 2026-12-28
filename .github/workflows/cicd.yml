@@ -25,8 +25,21 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Python syntax (backend/app)
-        run: python3 -m compileall -q backend/app
+      - name: Test the backend, voice pipeline included
+        run: |
+          set -euo pipefail
+          python3.12 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check -r backend/requirements-dev.txt
+          cd backend
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q --ignore tests/test_voice.py
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q tests/test_voice.py  # alone: it measures real time
+
+      - name: Lint and build the frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run lint
+          npm run build
 
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive infra/terraform
@@ -83,6 +96,10 @@ jobs:
           LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
           SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
           INITIAL_ADMIN_SETUP_TOKEN: ${{ secrets.INITIAL_ADMIN_SETUP_TOKEN }}
+          # Real phone calls. Left unset, Sophia only takes browser calls.
+          SIP_TRUNK_ID: ${{ secrets.SIP_TRUNK_ID }}
+          SIP_CALLER_ID: ${{ secrets.SIP_CALLER_ID }}
+          CONSENTED_NUMBERS: ${{ secrets.CONSENTED_NUMBERS }}
         run: |
           set -euo pipefail
           ssh -i ~/.ssh/sophia_deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s <<REMOTE
@@ -119,6 +136,9 @@ jobs:
           SECURE_COOKIES=true
           DEMO_MODE=true
           DIALER=simulate
+          SIP_TRUNK_ID=${SIP_TRUNK_ID}
+          SIP_CALLER_ID=${SIP_CALLER_ID}
+          CONSENTED_NUMBERS=${CONSENTED_NUMBERS}
           EOF
 
           chmod 600 .env backend/.env
