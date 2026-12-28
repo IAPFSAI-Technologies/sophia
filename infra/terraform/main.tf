@@ -237,7 +237,7 @@ resource "aws_instance" "app_host" {
   user_data_replace_on_change = false
 
   tags = {
-    Name = local.name_prefix
+    Name = "sophia calling agent"
   }
 }
 
@@ -246,6 +246,6 @@ resource "aws_eip" "app_host" {
   instance = aws_instance.app_host.id
 
   tags = {
-    Name = "${local.name_prefix}-eip"
+    Name = "sophia calling agent"
   }
 }
