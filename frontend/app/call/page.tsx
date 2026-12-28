@@ -39,7 +39,7 @@ function Detail() {
           <ol className="space-y-3">
             {c.turns.map((t, i) => (
               <li key={i} className={`max-w-[60ch] rounded-lg px-4 py-2.5 ${t.who === "owner" ? "ml-auto w-fit bg-leaf-wash" : "bg-paper"}`}>
-                <span className="block text-sm text-soft">{t.who === "owner" ? "Owner" : "Agent"}</span>{t.text}
+                <span className="block text-sm text-soft">{t.who === "owner" ? "Owner" : "Agent"}</span>{t.text}{t.interrupted && <span className="block text-sm text-soft">Cut off here: the owner spoke</span>}
               </li>
             ))}
           </ol>

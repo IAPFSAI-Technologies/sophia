@@ -12,7 +12,7 @@ export type WorkRow = { id: number; ward: string; done: boolean; assigned_to: nu
 export type Officer = { id: number; name: string; wards: string[]; role: string };
 export type CallDetail = CallRow & {
   summary: string; owner_words: string | null; callback_at: string | null; paid_date: string | null; original: Record<string, unknown> | null; has_recording: boolean; reply_gap_ms: number | null; reply_gap_max_ms: number | null; cost: number;
-  turns: { who: "agent" | "owner"; text: string; at: string; gap_ms: number | null }[]; corrections: { by: string; at: string; why: string; changes: Record<string, [unknown, unknown]> }[]; history: CallRow[];
+  turns: { who: "agent" | "owner"; text: string; at: string; gap_ms: number | null; interrupted: boolean | null }[]; corrections: { by: string; at: string; why: string; changes: Record<string, [unknown, unknown]> }[]; history: CallRow[];
 };
 export type WardRow = { ward: string; control: boolean; owners: number; dues: number; attempted: number; connected: number; promised: number; paid_after: number; paid_owners: number; paid_in_period: number };
 export type Dash = {

@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import type { Room } from "livekit-client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { canManage, useMe } from "@/components/shell";
 import { Act, Page, Problem } from "@/components/ui";
+import { inCall, VoicePanel } from "@/components/voice";
 import { api, rupees, useLoad, type DuesRow } from "@/lib/api";
+import { useVoice } from "@/lib/voice";
 
 type Turn = { who: "agent" | "owner"; text: string };
 type Live = { id: string; kind: "text" | "voice" | "phone"; status: string };
@@ -21,17 +22,16 @@ export default function CallSimulatorPage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const room = useRef<Room | null>(null);
+  const call = useVoice();
   const bottom = useRef<HTMLDivElement>(null);
   const dues = useLoad<{ total: number; rows: DuesRow[] }>(`/dues?q=${encodeURIComponent(q)}`);
   const pick = chosen ?? dues.data?.rows[0];
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: "nearest" }); }, [turns]);
-  useEffect(() => () => { room.current?.disconnect(); }, []);
   useEffect(() => {
     if (!live || live.kind === "text") return;
     const timer = setInterval(() => api<{ state: string }>(`/calls/${live.id}/state`).then((s) => {
-      if (s.state === "ended") { room.current?.disconnect(); room.current = null; setEnded(live.id); setLive(undefined); }
+      if (s.state === "ended") { setEnded(live.id); setLive(undefined); }
     }, () => {}), 1500);
     return () => clearInterval(timer);
   }, [live]);
@@ -46,36 +46,12 @@ export default function CallSimulatorPage() {
   }
   async function voice() {
     begin();
-    const { Room, RoomEvent, Track } = await import("livekit-client");
-    // Ask for the microphone first, so a refusal does not leave an empty call behind.
-    (await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => { throw new Error("The microphone is blocked. Allow it in the browser and try again."); })).getTracks().forEach((t) => t.stop());
-    const r = await api<{ call_id: string; url: string; token: string }>("/simulations/voice", { body: body() });
-    const next = new Room();
-    room.current = next;
-    next.on(RoomEvent.TrackSubscribed, (track) => { if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach()); });
-    next.on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()));
-    // A connected browser is not a connected AI call. Wait until Sophia's worker
-    // joins the room before telling the officer to speak.
-    let resolveAgent!: () => void;
-    let rejectAgent!: (error: Error) => void;
-    const agentJoined = new Promise<void>((resolve, reject) => { resolveAgent = resolve; rejectAgent = reject; });
-    const onParticipant = (participant: { identity: string }) => { if (participant.identity !== "owner") resolveAgent(); };
-    next.on(RoomEvent.ParticipantConnected, onParticipant);
-    const agentTimeout = setTimeout(() => rejectAgent(new Error("Sophia's AI worker did not join this call. The voice agent service must be running.")), 20000);
-    try {
-      await next.connect(r.url, r.token);
-      if ([...next.remoteParticipants.values()].some((participant) => participant.identity !== "owner")) resolveAgent();
-      await agentJoined;
-      await next.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
-      setLive({ id: r.call_id, kind: "voice", status: "Sophia is connected. She will greet first; reply as the property owner." });
-    } catch (error) {
-      await next.disconnect();
-      room.current = null;
-      throw error;
-    } finally {
-      clearTimeout(agentTimeout);
-      next.off(RoomEvent.ParticipantConnected, onParticipant);
-    }
+    // Hanging up or losing the line keeps `live`, so the timer above shows the result once it is saved.
+    await call.start(async () => {
+      const r = await api<{ call_id: string; url: string; token: string }>("/simulations/voice", { body: body() });
+      setLive({ id: r.call_id, kind: "voice", status: "She will greet first; reply as the property owner." });
+      return r;
+    }, (problem, met) => { if (problem) setError(problem); if (problem || !met) setLive(undefined); });
   }
   async function createInvite() {
     begin();
@@ -103,7 +79,7 @@ export default function CallSimulatorPage() {
   }
   async function hangUp() {
     if (!live) return;
-    if (live.kind === "text") { await api(`/simulations/text/${live.id}/end`, { method: "POST" }); setEnded(live.id); setLive(undefined); } else await room.current?.disconnect();
+    if (live.kind === "text") { await api(`/simulations/text/${live.id}/end`, { method: "POST" }); setEnded(live.id); setLive(undefined); }
   }
 
   return (
@@ -119,7 +95,7 @@ export default function CallSimulatorPage() {
           <p className="text-sm text-soft">Language is detected automatically from the owner’s first clear response. Sophia can switch languages during the conversation.</p>
           {!dues.data?.rows.length && !dues.error && <div className="rounded-md bg-note-wash px-3 py-3 text-sm"><p>No owner/property records are in this database yet. An administrator can upload an authorized dues CSV from Campaigns.</p><Link className="mt-2 inline-block font-medium text-leaf underline" href="/campaigns#dues-upload">Go to CSV upload</Link></div>}
           {dues.data?.rows.length ? <p className="text-xs text-soft">{dues.data.total} owner/property records available. Select one below to start an AI voice or text simulation.</p> : null}
-          {live ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : <div className="space-y-2">
+          {live?.kind === "voice" || inCall(call.voice) ? <VoicePanel call={call} onError={setError} /> : live?.kind === "text" ? <Act className="btn w-full" onError={setError} run={hangUp}>Hang up</Act> : live ? <p role="status" className="rounded-md bg-paper p-4">{live.status}</p> : <div className="space-y-2">
             <Act className="btn btn-main w-full" disabled={!pick} onError={setError} run={typed}>Type the call</Act>
             <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={voice}>Start AI voice conversation</Act>
             <Act className="btn w-full" disabled={!pick || !me.voice_ready} onError={setError} run={createInvite}>Create browser call link</Act>
@@ -131,7 +107,7 @@ export default function CallSimulatorPage() {
           {inviteUrl && <div className="mb-4 rounded-lg bg-paper p-4"><p className="font-medium">Invitation link · valid for 15 minutes</p><p className="my-2 break-all text-sm">{inviteUrl}</p><div className="flex flex-wrap gap-2">
               <button className="btn btn-main" onClick={() => navigator.clipboard.writeText(inviteUrl).then(() => setError(undefined), () => setError("Copy failed. Select and copy the link manually."))}>Copy link</button>
               <button className="btn" onClick={() => window.open("https://wa.me/?text=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call: " + inviteUrl), "_blank", "noopener,noreferrer")}>Share on WhatsApp</button>
-              <input className="input min-w-0 flex-1" type="email" placeholder="Client email address" aria-label="Client email address" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /><button className="btn" disabled={!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(inviteEmail)} onClick={() => window.location.href = "mailto:" + encodeURIComponent(inviteEmail) + "?subject=" + encodeURIComponent("Invitation to a Sophia voice call") + "&body=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call:\\n\\n" + inviteUrl + "\\n\\nThis link expires in 15 minutes.")}>Email invitation</button>
+              <input className="input min-w-0 flex-1" type="email" placeholder="Client email address" aria-label="Client email address" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} /><button className="btn" disabled={!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inviteEmail)} onClick={() => window.location.href = "mailto:" + encodeURIComponent(inviteEmail) + "?subject=" + encodeURIComponent("Invitation to a Sophia voice call") + "&body=" + encodeURIComponent("You are invited to a Sophia browser voice call. Open this link and press Join call:\n\n" + inviteUrl + "\n\nThis link expires in 15 minutes.")}>Email invitation</button>
             </div><p className="mt-2 text-xs text-soft">The person must open the link and press Join call. This does not ring their mobile number.</p></div>}
           <ol className="flex-1 space-y-3" aria-live="polite">
             {!turns.length && <li className="grid h-64 place-items-center text-center text-soft">{live?.status ?? "Start a conversation with Sophia. She speaks first; respond as the property owner in Kannada, Hindi, English or a mix."}</li>}
