@@ -110,9 +110,9 @@ jobs:
           EOF
 
           chmod 600 .env backend/.env
-          docker compose -f infra/docker-compose.aws.yml config --quiet
-          docker compose -f infra/docker-compose.aws.yml up -d --build --remove-orphans
-          docker compose -f infra/docker-compose.aws.yml ps
+          docker compose --env-file .env -f infra/docker-compose.aws.yml config --quiet
+          docker compose --env-file .env -f infra/docker-compose.aws.yml up -d --build --remove-orphans
+          docker compose --env-file .env -f infra/docker-compose.aws.yml ps
           REMOTE
 
       - name: Health check
