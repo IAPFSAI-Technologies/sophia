@@ -1,49 +1,69 @@
-# One Linux server in India runs everything. Host networking because phone audio uses thousands of UDP ports.
+# Single EC2 host deployment. LiveKit needs host networking for WebRTC UDP media.
 x-app: &app
   build: .
-  image: property-tax-calls
+  image: sophia-app:latest
   restart: unless-stopped
   network_mode: host
   env_file: backend/.env
   environment: &env
-    DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD:?set it in .env}@127.0.0.1:5432/tax
+    DATABASE_URL: postgresql+psycopg://tax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env}@127.0.0.1:5432/tax
     LIVEKIT_URL: ws://127.0.0.1:7880
-    LIVEKIT_PUBLIC_URL: wss://voice.${DOMAIN:?set it in .env}
-    LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set it in .env}
-    LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set it in .env}
+    LIVEKIT_PUBLIC_URL: wss://voice.${DOMAIN:?set DOMAIN in backend/.env}
+    LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY in backend/.env}
+    LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET in backend/.env}
     SECURE_COOKIES: "true"
-  volumes: [recordings:/srv/backend/data/recordings]
+    AWS_REGION: ${AWS_REGION:-ap-south-1}
+  volumes:
+    - recordings:/srv/backend/data/recordings
   depends_on:
-    postgres: { condition: service_healthy }
+    postgres:
+      condition: service_healthy
 
 services:
   api:
     <<: *app
     command: uvicorn app.api:app --host 127.0.0.1 --port 8000 --proxy-headers
+
   dialer:
     <<: *app
     command: python -m app.dialer
+
   agent:
     <<: *app
     build:
       context: .
       dockerfile: Dockerfile.voice
-    image: property-tax-voice
+    image: sophia-voice:latest
     command: python -m app.voice_agent start
-    stop_grace_period: 6m # let calls on the line finish
+    stop_grace_period: 6m
+    deploy:
+      resources:
+        limits:
+          memory: 1800M
 
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
-    environment: { POSTGRES_USER: tax, POSTGRES_DB: tax, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    environment:
+      POSTGRES_USER: tax
+      POSTGRES_DB: tax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in backend/.env}
     ports: ["127.0.0.1:5432:5432"]
-    volumes: [database:/var/lib/postgresql/data]
-    healthcheck: { test: ["CMD", "pg_isready", "-U", "tax"], interval: 5s, retries: 20 }
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tax"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     ports: ["127.0.0.1:6379:6379"]
+    volumes:
+      - redis-data:/data
 
   livekit:
     image: livekit/livekit-server:v1.14.1
@@ -54,8 +74,13 @@ services:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
       LIVEKIT_CONFIG: |
         port: 7880
-        rtc: { tcp_port: 7881, port_range_start: 50000, port_range_end: 60000, use_external_ip: true }
-        redis: { address: 127.0.0.1:6379 }
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 60000
+          use_external_ip: true
+        redis:
+          address: 127.0.0.1:6379
 
   sip:
     image: livekit/sip:v1.30.0
@@ -67,7 +92,8 @@ services:
         api_key: ${LIVEKIT_API_KEY}
         api_secret: ${LIVEKIT_API_SECRET}
         ws_url: ws://127.0.0.1:7880
-        redis: { address: 127.0.0.1:6379 }
+        redis:
+          address: 127.0.0.1:6379
         sip_port: 5060
         rtp_port: 10000-20000
         use_external_ip: true
@@ -76,7 +102,16 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     network_mode: host
-    environment: { DOMAIN: "${DOMAIN}" }
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in backend/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy-config:/config
 
-volumes: { database: {}, recordings: {}, certificates: {} }
+volumes:
+  database:
+  redis-data:
+  recordings:
+  certificates:
+  caddy-config:
