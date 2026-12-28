@@ -2,6 +2,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /srv/backend
+COPY backend/requirements.txt ./requirements.txt
 COPY backend/requirements-voice.txt ./requirements-voice.txt
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-voice.txt \
     && useradd --system --create-home --uid 10001 app \
