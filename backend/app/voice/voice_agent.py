@@ -69,9 +69,9 @@ def ears_and_voice(language: str, names: list[str]) -> dict:
     code, voice = VOICE[language]
     return {
         "stt": sarvam.STTRealtime(model=c.stt_model, language="auto", stream_type="fast", sample_rate=16000, api_key=c.sarvam_api_key, keyterms=names[:50],
-                                  vad_min_silence_ms=400, vad_min_speech_ms=120),
+                                  vad_min_silence_ms=300, vad_min_speech_ms=100),
         "tts": sarvam.TTS(model=c.tts_model, target_language_code=code, speaker=getattr(c, voice), pace=c.speech_pace, speech_sample_rate=24000,
-                          output_audio_codec="linear16", min_buffer_size=30, api_key=c.sarvam_api_key),
+                          output_audio_codec="linear16", min_buffer_size=20, api_key=c.sarvam_api_key),
     }
 
 
@@ -166,6 +166,9 @@ class PhoneAgent(Agent):
         item = ev.item
         if getattr(item, "role", None) == "assistant" and (text := item.text_content):  # only what was actually spoken
             self.turns.append({"who": "agent", "text": text, "at": datetime.fromtimestamp(item.created_at, UTC), "gap_ms": self.__dict__.pop("_gap", None)})
+            # Keep brain.history synced with what was actually played out (truncated on interruption).
+            if self.brain.history and self.brain.history[-1][0] == "assistant":
+                self.brain.history[-1] = ("assistant", text)
 
     def _arm_silence(self) -> None:
         self._cancel_silence()
@@ -187,8 +190,8 @@ def conversation(vad) -> AgentSession:
         vad=vad,
         turn_handling={
             "turn_detection": "vad",
-            # Wait for a real pause, so the agent does not cut in mid-sentence.
-            "endpointing": {"mode": "dynamic", "min_delay": 0.35, "max_delay": 1.6},
+            # Snappy turn-taking closer to human pauses, without cutting off mid-sentence.
+            "endpointing": {"mode": "dynamic", "min_delay": 0.25, "max_delay": 1.1},
             # Two words to take the floor, so "haudu" or "hmm" does not stop the agent. "stop"/"beda" is handled in PhoneAgent.
             "interruption": {"mode": "vad", "min_duration": 0.4, "min_words": 2, "resume_false_interruption": True, "false_interruption_timeout": 1.2},
             "preemptive_generation": {"enabled": False},  # a turn saves outcomes, so it must never run on a guess
