@@ -41,11 +41,11 @@ class Config(BaseSettings):
     vad_threshold_phone: float = 0.6  # phone lines are noisier
     vad_min_speech: float = 0.05  # shorter sounds are not speech at all
     vad_min_silence: float = 0.35  # silence that ends one stretch of speech
-    endpoint_min_delay: float = 0.4  # silence before a finished sentence is answered
-    endpoint_max_delay: float = 1.2  # the same, when the words stop mid-thought ("I will pay...")
+    endpoint_min_delay: float = 1.0  # silence before a finished sentence is answered; people pause this long between sentences
+    endpoint_max_delay: float = 2.5  # the same, when the words stop mid-thought ("I will pay...")
     interrupt_after_browser: float = 0.25  # speech over the agent this long stops it
     interrupt_after_phone: float = 0.35  # longer: speakerphone echo comes in short bursts
-    resume_after: float = 0.8  # stopped for a noise and no words came: carry on after this
+    resume_after: float = 1.5  # stopped for a noise and no words came: carry on after this
     aec_warmup_browser: float = 1.0  # while echo cancellation settles at the very start, the agent cannot be interrupted
     aec_warmup_phone: float = 3.0  # ours first has to find the delay of the line
     phone_echo_cancellation: bool = True  # WebRTC AEC3 in this process; browsers run their own

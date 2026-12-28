@@ -226,6 +226,8 @@ class Brain:
             sentence = sentence.strip()
             if not sentence or blocked:
                 return
+            if said and said[-1].endswith("?"):
+                return  # a question was asked: the next words are the owner's
             if not allowed_free_text(" ".join([*said, sentence]), self.flow.language):
                 blocked = True  # nothing after a broken rule is spoken either
                 return

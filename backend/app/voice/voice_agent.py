@@ -41,7 +41,7 @@ from app.voice.latency import TurnClock
 
 log = logging.getLogger("voice")
 VOICE = {"kn": ("kn-IN", "voice_kn"), "hi": ("hi-IN", "voice_hi"), "en": ("en-IN", "voice_en")}
-SILENCE_SECONDS = 7.0
+SILENCE_SECONDS = 10.0  # time to think about a question before we ask "are you there?"
 LATE_ANSWER_SECONDS = 1.5  # a "yes" over the last words of our question still counts
 ECHO_TAIL_SECONDS = 1.5  # how long after we stop our own words may still come back as a transcript
 # SIP response -> call status. Providers differ: check these with yours on test calls.

@@ -17,6 +17,7 @@ owner's ear ◄─ LiveKit ◄─ Sarvam TTS (sound starts while later sentences
 
 - **Both directions are always open.** Sophia keeps hearing while she speaks. Speech, model output and sound are all streamed over sockets; nothing waits for a complete reply.
 - **Interruption.** Voice over Sophia for `INTERRUPT_AFTER_*` pauses her at once. If words follow, the rest of her reply is thrown away and the new words are answered. If none follow (traffic, a cough), she carries on after `RESUME_AFTER`. "Haan", "hmm" and similar over her voice do not stop the conversation.
+- **Patience.** Sophia answers after 1 second of silence, or 2.5 seconds when the words stop mid-thought ("lekin", "I will pay"). This is most of the reply time, on purpose: with 0.4 s she cut into people's pauses on the first real call. After asking a question she says nothing more, and only checks "are you there?" after 10 seconds.
 - **Turns.** Each reply is its own `Reply` object. Anything arriving late for an older one is ignored. If the owner adds words before hearing the answer, the first turn is rolled back and both parts are answered together.
 - **Transcript.** Only what was actually played is saved and shown to the model. A reply that was cut has `interrupted = true` and shows "Cut off here" on the call page.
 - **Business actions.** Rules decide outcomes. A model may only call an action with complete, valid arguments, and never from partial speech. Disclosures, consent, do-not-call and approved lines are unchanged.
@@ -47,7 +48,7 @@ AEC3 alone covers about 0.5 s of delay, so `echo.py` first finds the delay (up t
 | Noise keeps stopping her | Raise `VAD_THRESHOLD_*` by 0.05, or `INTERRUPT_AFTER_*` by 0.1 |
 | She is slow to give way | Lower `INTERRUPT_AFTER_*` |
 | She answers before people finish | Raise `ENDPOINT_MIN_DELAY` (finished sentences) or `ENDPOINT_MAX_DELAY` (unfinished ones) |
-| She feels slow | Lower `ENDPOINT_MIN_DELAY` and `STT_MIN_SILENCE_MS` together |
+| She feels slow | Lower `ENDPOINT_MIN_DELAY` in steps of 0.1; below about 0.8 she starts cutting into pauses |
 | Echo removal is suspected of harm | `PHONE_ECHO_CANCELLATION=false`, then compare |
 
 ## Measuring
@@ -62,9 +63,9 @@ Measured on 28 December 2026, on an Apple M5, over real WebRTC with the real wor
 
 | | Browser | Phone settings, simulated loudspeaker echo |
 |---|---|---|
-| End of speech to first sound sent (p50) | 507 ms | 507 ms |
-| The same, as the owner hears it | 0.89–0.94 s | 0.82–0.97 s |
-| Owner starts talking until her voice is gone from the earpiece | 0.53 s | 0.71–0.79 s |
+| End of speech to first sound sent (p50) | 1.11 s | 1.11 s |
+| The same, as the owner hears it | 1.4–1.6 s | 1.5–1.6 s |
+| Owner starts talking until her voice is gone from the earpiece | 0.53–0.55 s | 0.71–0.79 s |
 
 ## Tests
 

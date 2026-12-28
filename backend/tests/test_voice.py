@@ -20,7 +20,7 @@ from livekit.plugins import silero
 
 from app.conversation.brain import Brain
 from app.conversation.flow import CallFacts, CallFlow, Dues
-from app.conversation.understand import detect_language
+from app.conversation.understand import detect_language, is_unfinished
 from app.voice.voice_agent import PhoneAgent, conversation, script_changes
 
 FACTS = CallFacts(owner_name="Ramesh Kumar", dues=[Dues("A-12", Decimal(5400), "2026-27", "Rajajinagar")], today=date(2026, 12, 23), language="kn", corporation="Bengaluru West City Corporation", demo=True)
@@ -276,7 +276,7 @@ async def test_a_whole_call():
         assert (result.main_outcome, result.promised_date) == ("will_pay", date(2027, 1, 5))
         gaps = [t["gap_ms"] for t in r.agent.turns if t.get("gap_ms")]
         print("gaps", gaps)
-        assert len(gaps) == 3 and max(gaps) < 1000
+        assert len(gaps) == 3 and max(gaps) < 1500
 
 
 async def test_owner_is_heard_while_the_agent_speaks():
@@ -359,16 +359,44 @@ async def test_half_a_sentence_saves_nothing_when_the_owner_goes_on():
         assert r.flow.result.main_outcome == "unclear" and r.flow.result.reason == "money"
 
 
+async def test_a_pause_in_the_middle_is_not_the_end():
+    """Reported on a real call: the agent answered while the owner was only taking a breath."""
+    async with Rig() as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        quiet_from = time.monotonic()
+        await r.line.say("long", "my brother used to handle this")
+        await asyncio.sleep(0.8)  # 0.8 s without a sound
+        await r.line.say("pay", "I have already paid this one")
+        assert not any(on for at, on in r.speaker.log if at > quiet_from)
+        await r.until(lambda: len(r.said("owner")) == 2)
+        assert r.said("owner")[-1] == "my brother used to handle this I have already paid this one"
+
+
+async def test_nothing_is_said_after_a_question():
+    model = Model(["I understand you. Would a day this month suit you? You can pay on any day. "])
+    async with Rig(model) as r:
+        await r.finished()
+        await r.answered("yes", "yes speaking")
+        await r.answered("pay", "well my brother handles these papers")
+        assert r.said("agent")[-1] == "I understand you. Would a day this month suit you?"
+
+
+@pytest.mark.parametrize("words,unfinished", [("lekin.", True), ("मैं कल दूंगा लेकिन।", True), ("ನಾನು", True), ("hmm", True), ("because.", True), ("I have paid.", False), ("मैंने भर दिया है।", False), ("ಹೌದು", False), ("no thanks", False)])
+def test_words_that_stop_in_the_middle(words, unfinished):
+    assert is_unfinished(words) is unfinished
+
+
 async def test_unfinished_words_wait_longer():
     async with Rig() as r:
         await r.finished()
         await r.answered("yes", "yes speaking")
         await r.line.say("pay", "I will pay...")
         ended = time.monotonic()
-        await asyncio.sleep(0.8)
+        await asyncio.sleep(1.8)
         assert r.flow.result.main_outcome is None
         await r.until(lambda: r.flow.result.main_outcome == "will_pay")
-        assert 1.0 < time.monotonic() - ended < 1.8
+        assert 2.2 < time.monotonic() - ended < 3.2
 
 
 async def test_speech_starts_before_the_model_has_finished():

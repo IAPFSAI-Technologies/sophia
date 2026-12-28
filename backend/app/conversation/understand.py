@@ -277,9 +277,11 @@ def is_nod(text: str) -> bool:
 
 _UNFINISHED = re.compile(
     r"(\.\.\.|…|,|-)\s*$|"
-    r"(?:^|\s)(and|but|because|so|or|if|then|the|a|to|by|on|in|before|after|my|i|i'?m|i'?ll|um+|uh+|actually|"
-    r"aur|lekin|magar|kyu?nki|matlab|toh|main|mein|matte|aadre|adre|andre|yaakandre|naanu|nanu|"
-    r"और|लेकिन|मगर|क्योंकि|मतलब|तो|मैं|ಮತ್ತೆ|ಆದರೆ|ಆದ್ರೆ|ಅಂದ್ರೆ|ಯಾಕಂದ್ರೆ|ನಾನು)\s*$|"
+    # The recogniser may end a pause with a full stop, so one is allowed after these.
+    r"(?:^|\s)(and|but|because|so|or|if|then|when|that|the|a|to|by|on|in|for|with|from|before|after|my|i|i'?m|i'?ll|um+|uh+|hm+|actually|basically|"
+    r"aur|lekin|magar|kyu?nki|kyo?nki|matlab|toh|main|mein|mera|mere|agar|jab|phir|woh|matte|aadre|adre|andre|yaakandre|aamele|naanu|nanu|nanna|"
+    r"और|लेकिन|मगर|क्योंकि|मतलब|तो|मैं|मेरा|मेरे|मेरी|अगर|जब|फिर|कि|वो|उम्म?|हम्म|"
+    r"ಮತ್ತೆ|ಆದರೆ|ಆದ್ರೆ|ಅಂದ್ರೆ|ಯಾಕಂದ್ರೆ|ಆಮೇಲೆ|ನಾನು|ನನ್ನ|ಹ್ಮ್)\s*[.।]?\s*$|"
     r"\b(will|can|shall|i'?ll|we'?ll) pay\W*$", re.I)
 
 
