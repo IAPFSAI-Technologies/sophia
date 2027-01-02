@@ -32,6 +32,7 @@ backend/app/
 │
 ├── voice/                 # Real-time voice & telephony
 │   ├── voice_agent.py     # LiveKit Agents worker (STT / TTS / VAD / turn handling)
+│   ├── stt_provider.py    # Dual multilingual STT: Sarvam Realtime + local TinyASR + hybrid failover
 │   ├── echo.py            # Echo removal for phone calls
 │   ├── smart_turn/        # Judges by tone whether the speaker has finished
 │   ├── latency.py         # Per-turn times and the p50/p95 report

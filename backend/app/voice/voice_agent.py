@@ -41,6 +41,7 @@ from app.conversation.understand import detect_language, is_nod, is_unfinished, 
 from app.voice.echo import EchoCanceller
 from app.voice.latency import CallCounts, TurnClock
 from app.voice.smart_turn import LANGUAGES as SMART_TURN_LANGUAGES, RATE, SmartTurn
+from app.voice.stt_provider import build_stt
 
 log = logging.getLogger("voice")
 VOICE = {"kn": ("kn-IN", "voice_kn"), "hi": ("hi-IN", "voice_hi"), "en": ("en-IN", "voice_en")}
@@ -87,8 +88,7 @@ def ears_and_voice(language: str, names: list[str]) -> dict:
     c = config()
     code, voice = VOICE[language]
     return {
-        "stt": sarvam.STTRealtime(model=c.stt_model, language="auto", stream_type="fast", sample_rate=16000, api_key=c.sarvam_api_key, keyterms=names[:50],
-                                  vad_min_silence_ms=c.stt_min_silence_ms, vad_min_speech_ms=c.stt_min_speech_ms),
+        "stt": build_stt(language, names),
         "tts": sarvam.TTS(model=c.tts_model, target_language_code=code, speaker=getattr(c, voice), pace=c.speech_pace, speech_sample_rate=24000,
                           output_audio_codec="linear16", min_buffer_size=30, api_key=c.sarvam_api_key),
     }

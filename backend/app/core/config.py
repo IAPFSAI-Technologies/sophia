@@ -29,7 +29,10 @@ class Config(BaseSettings):
     sip_caller_id: str = ""
 
     sarvam_api_key: str = ""
+    stt_provider: str = "sarvam"  # sarvam | tinyasr | hybrid (sarvam with local tinyasr fallback)
     stt_model: str = "saaras:v4"
+    tinyasr_lib_path: str = ""  # path to libtinyasr.so / libtinyasr.dylib for local offline STT
+    tinyasr_model_dir: str = ""  # directory containing hi-mr-ur.tzf, ta-te-kn-ml.tzf, en.tzf
     tts_model: str = "bulbul:v4-flash"
     voice_kn: str = "chaitra_kn_conversation"
     voice_hi: str = "chaitra_hi_customer"
